@@ -23,17 +23,7 @@ func TestBundle(t *testing.T) {
 	if err := os.WriteFile(local, []byte("---\nopenawf: 0.1.0\nsha: null\n---\n\n# check\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rewrite(t, wf.path, "start: start", "start: build")
-	rewrite(t, wf.path, "  start: null", "  build: check\n  check: null")
-	data, err := os.ReadFile(wf.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	head, _, _ := strings.Cut(string(data), "tasks:")
-	refs := head + "tasks:\n  build:\n    $ref: build@0.1.0\n  check:\n    $ref: " + local + "\n"
-	if err := os.WriteFile(wf.path, []byte(refs), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	flow(t, wf.path, "check", "  build:\n    $ref: build@0.1.0\n  check:\n    $ref: "+local+"\n")
 
 	if _, _, err := validate(request{kind: store.Workflow, args: []string{"deploy"}}); err != nil {
 		t.Fatalf("validate with refs: %v", err)
@@ -90,16 +80,7 @@ func TestBundlePinMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rewrite(t, wf.path, "start: start", "start: build")
-	rewrite(t, wf.path, "  start: null", "  build: null")
-	data, err := os.ReadFile(wf.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	head, _, _ := strings.Cut(string(data), "tasks:")
-	if err := os.WriteFile(wf.path, []byte(head+"tasks:\n  build:\n    $ref: build@0.1.0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	flow(t, wf.path, "", "  build:\n    $ref: build@0.1.0\n")
 	if _, err := bundle(request{kind: store.Workflow, args: []string{"deploy"}}, ""); !errors.Is(err, store.ErrWrongVersion) {
 		t.Errorf("got %v, want %v", err, store.ErrWrongVersion)
 	}

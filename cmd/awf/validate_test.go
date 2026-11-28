@@ -83,3 +83,25 @@ func rewrite(t *testing.T, path, old, new string) {
 		t.Fatal(err)
 	}
 }
+
+func flow(t *testing.T, path, via, tasks string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _, _ := strings.Cut(strings.Replace(string(data), "start: start", "start: build", 1), "orchestration:")
+	next := "finish"
+	if via != "" {
+		next = via
+	}
+	orchestration := "orchestration:\n  build:\n    fail: build\n    pass: " + next + "\n"
+	if via != "" {
+		orchestration += "  " + via + ": finish\n"
+	}
+	orchestration += "  finish: null\n"
+	doc := head + orchestration + "tasks:\n" + tasks + "  finish:\n    body: Done.\n"
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

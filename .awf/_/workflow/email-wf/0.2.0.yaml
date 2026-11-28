@@ -1,7 +1,7 @@
 openawf: 0.1.0
 name: email-wf
 version: 0.2.0
-sha: sha256-0fadd6f647901c44dd1a27d756338f757a22ec7764087d97cdb879ca0eb5d8d9
+sha: sha256-3464823381650ff9e2777ec6a34553d82b6254df101d567dc205bd7802fabcaf
 start: start
 orchestration:
   check-spam:
@@ -13,12 +13,14 @@ orchestration:
 tasks:
   check-spam:
     version: 0.1.0
-    sha: sha256-ef31a02af33c8a9d0ab9eddfd8badcc8ca4dc07228d68f112cf32e41afb4c4d0
+    sha: sha256-b9b33017406878c6e5ea8d53b9ae0de4005b137dced7ef4789e22875d04555a2
     source: check-spam@0.1.0
     summary: What this task does.
     outcomes:
-      - pass
-      - fail
+      pass:
+        type: object
+      fail:
+        type: object
     body: |-
       # check-spam
       

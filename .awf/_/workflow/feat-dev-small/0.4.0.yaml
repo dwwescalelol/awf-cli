@@ -1,9 +1,9 @@
 openawf: 0.1.0
 name: feat-dev-small
 summary: Take an approved plan and run it to a reviewed diff in an isolated worktree, then tear down.
-model: claude-sonnet-5
+model: anthropic/claude-sonnet-5
 version: 0.4.0
-sha: sha256-0f9947f3fded614be67a06b4e177df541ba829ba614c17ddf4bf3ae56bbcdb03
+sha: sha256-a1aa7896e3d2c9c955e1fd64567d9ba792184ea70c79619c50b362831301aaeb
 start: worktree-setup
 orchestration:
   agentic-review:
@@ -22,10 +22,11 @@ orchestration:
 tasks:
   agentic-review:
     version: 1.2.3
-    sha: sha256-c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4
+    sha: sha256-53d0784467855e8611d5cfeb20e2f00342331332c093724eb7be2217edfa7bfe
     summary: Review the passing diff for correctness and quality.
     outcomes:
-      - pass
+      pass:
+        type: object
     body: |
       # Agentic Review
       
@@ -34,7 +35,7 @@ tasks:
       tests do not. Emit `pass` and return the diff.
   create-diff:
     version: 3.0.1
-    sha: sha256-a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2
+    sha: sha256-34f88c52a41abdbfab4924cdd0a02b6ad08251e2baac49e4a01af1d93e4808fc
     summary: Implement the plan against the worktree as a committed diff.
     body: |
       # Create Diff
@@ -44,7 +45,7 @@ tasks:
       test failures as input, correct the diff to address them. Return the diff.
   remove-worktree:
     version: 2.0.0
-    sha: sha256-e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6
+    sha: sha256-3eb86c40d716f67fa889976ed348cfd604a59642b059790bbe027dcb80ae4e04
     summary: Remove the git worktree, leaving the branch intact.
     body: |
       # Remove Worktree
@@ -53,7 +54,7 @@ tasks:
       branch and its committed diff remain in the repository. Return confirmation.
   setup-stack:
     version: 1.4.0
-    sha: sha256-e5f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0
+    sha: sha256-997dfbbefe636e55c494976805866b0a1a640308a3ad3e4b3f92921647aad177
     summary: Bring up a local stack scoped to this worktree.
     body: |
       # Setup Stack
@@ -64,7 +65,7 @@ tasks:
       worktree. Return the stack details and the plan.
   teardown-stack:
     version: 1.4.0
-    sha: sha256-d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5
+    sha: sha256-df55b6b985f45728bb4fbe16b36ef334859c95bd41b337ab6a9b3de7a3e235bf
     summary: Tear down the stack brought up for this worktree.
     body: |
       # Teardown Stack
@@ -73,11 +74,13 @@ tasks:
       drop its database, and remove its generated config. Return confirmation.
   testing:
     version: 2.1.0
-    sha: sha256-b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3
+    sha: sha256-8012d92a9d077c2ef3120cb0acfe06239e1064c52b466178ba1b1c0e91c16857
     summary: Run compile, unit, integration, and e2e checks on the diff.
     outcomes:
-      - pass
-      - fail
+      pass:
+        type: object
+      fail:
+        type: object
     body: |
       # Testing
       
@@ -87,7 +90,7 @@ tasks:
       `pass` and return the diff.
   worktree-setup:
     version: 2.2.1
-    sha: sha256-d24bb1e8cc06bb3839ea944eeeea3dd32e96e1bb0011223344556677889900aa
+    sha: sha256-4207f150da965878d0fa6273dce20bc86a20de54cac3738dc35a2780be851520
     summary: Create an isolated git worktree for this task.
     input:
       properties:

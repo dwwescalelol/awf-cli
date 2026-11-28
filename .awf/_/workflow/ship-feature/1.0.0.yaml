@@ -1,9 +1,9 @@
 openawf: 0.1.0
 name: ship-feature
 summary: Take an incoming ticket from triage to a verified production release.
-model: claude-sonnet-5
+model: anthropic/claude-sonnet-5
 version: 1.0.0
-sha: sha256-4a4204a8f66c3281ee7a1f700484cabe198afd44734f68a6c2fd6f51ed96f691
+sha: sha256-66001009e547fe5fe7b02e22c22ce38b9c9bb77a349f454b2f4c116009cc75d0
 start: intake
 orchestration:
   announce: null
@@ -68,8 +68,10 @@ tasks:
   ask-reporter:
     summary: Ask the reporter for the missing detail and wait.
     outcomes:
-      - answered
-      - stale
+      answered:
+        type: object
+      stale:
+        type: object
     uses:
       - linear
     body: |
@@ -87,10 +89,12 @@ tasks:
       Close the ticket with a note linking the unanswered questions.
   code-review:
     summary: Review the diff for correctness and design.
-    model: claude-opus-5-5
+    model: anthropic/claude-opus-5-5
     outcomes:
-      - approve
-      - changes
+      approve:
+        type: object
+      changes:
+        type: object
     uses:
       - github
     body: |
@@ -124,7 +128,12 @@ tasks:
   intake:
     summary: Pull the ticket and its linked context.
     input:
-      ticket: string
+      properties:
+        ticket:
+          type: string
+      required:
+        - ticket
+      type: object
     uses:
       - linear
     body: |
@@ -142,7 +151,7 @@ tasks:
       Squash-merge once checks are green.
   plan:
     summary: Break the work into ordered steps.
-    model: claude-opus-5-5
+    model: anthropic/claude-opus-5-5
     body: |
       # Plan
       
@@ -150,8 +159,10 @@ tasks:
   reproduce:
     summary: Reproduce the bug against main.
     outcomes:
-      - ok
-      - cannot
+      ok:
+        type: object
+      cannot:
+        type: object
     uses:
       - sentry
       - github
@@ -172,8 +183,10 @@ tasks:
   security-scan:
     summary: Scan the diff for vulnerabilities and leaked secrets.
     outcomes:
-      - clean
-      - findings
+      clean:
+        type: object
+      findings:
+        type: object
     uses:
       - github
     body: |
@@ -183,8 +196,10 @@ tasks:
   smoke-test:
     summary: Run smoke tests against staging.
     outcomes:
-      - pass
-      - fail
+      pass:
+        type: object
+      fail:
+        type: object
     body: |
       # Smoke test
       
@@ -192,8 +207,10 @@ tasks:
   spec-review:
     summary: Review the spec against the ticket.
     outcomes:
-      - approve
-      - revise
+      approve:
+        type: object
+      revise:
+        type: object
     body: |
       # Spec review
       
@@ -202,8 +219,10 @@ tasks:
   test:
     summary: Run the full test suite.
     outcomes:
-      - pass
-      - fail
+      pass:
+        type: object
+      fail:
+        type: object
     uses:
       - github
     body: |
@@ -213,9 +232,12 @@ tasks:
   triage:
     summary: Decide whether the ticket is a bug, a feature or a chore.
     outcomes:
-      - bug
-      - feature
-      - chore
+      bug:
+        type: object
+      feature:
+        type: object
+      chore:
+        type: object
     uses:
       - linear
     body: |
@@ -229,8 +251,10 @@ tasks:
   verify-prod:
     summary: Watch error rates after the rollout.
     outcomes:
-      - healthy
-      - degraded
+      healthy:
+        type: object
+      degraded:
+        type: object
     uses:
       - sentry
     body: |
@@ -240,35 +264,48 @@ tasks:
   write-spec:
     summary: Draft a spec for the feature.
     output:
-      spec: string
-    model: claude-opus-5-5
+      properties:
+        spec:
+          type: string
+      required:
+        - spec
+      type: object
+    model: anthropic/claude-opus-5-5
     body: |
       # Write spec
       
       Describe the behaviour, the interface and the acceptance criteria.
 mcp:
   github:
-    transport: http
-    tools:
+    type: http
+    url: https://api.githubcopilot.com/mcp/
+    headers:
+      Authorization: Bearer ${GITHUB_TOKEN}
+    allow:
       - create_pr
       - merge_pr
       - get_diff
       - run_workflow
   k8s:
-    transport: stdio
-    tools: "*"
+    type: stdio
+    command: kubectl-mcp
+    env:
+      KUBECONFIG: ${KUBECONFIG}
   linear:
-    transport: http
-    tools:
+    type: http
+    url: https://mcp.linear.app/mcp
+    allow:
       - get_issue
       - comment
       - close_issue
   sentry:
-    transport: http
-    tools:
+    type: http
+    url: https://mcp.sentry.dev/mcp
+    allow:
       - search_issues
       - error_rate
   slack:
-    transport: http
-    tools:
+    type: http
+    url: https://slack.example.com/mcp
+    allow:
       - post_message

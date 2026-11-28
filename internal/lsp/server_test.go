@@ -129,7 +129,7 @@ func setup(t *testing.T) fixture {
 	t.Setenv(store.EnvHome, filepath.Join(root, "home"))
 	s := store.New(filepath.Join(root, ".awf"))
 	f := fixture{wf: draft(t, s, store.Workflow, "deploy"), task: create(t, s, store.Task, "build")}
-	f.text = strings.Replace(read(t, f.wf), "start: null", "start: build\n  build: null", 1) + "  build:\n    $ref: build@0.1.0\n"
+	f.text = strings.Replace(read(t, f.wf), "    pass: finish\n", "    pass: build\n  build:\n    fail: build\n    pass: finish\n", 1) + "  build:\n    $ref: build@0.1.0\n"
 	return f
 }
 

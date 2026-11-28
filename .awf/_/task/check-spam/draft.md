@@ -2,8 +2,10 @@
 openawf: 0.1.0
 summary: What this task does.
 outcomes:
-  - pass
-  - fail
+  pass:
+    type: object
+  fail:
+    type: object
 sha: null
 ---
 

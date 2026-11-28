@@ -14,6 +14,40 @@ go install github.com/dwwescalelol/awf-cli/cmd/awf@latest
 
 A workflow is a `.yaml` file with a top-level `openawf` key. A task is a `.md` file whose YAML frontmatter has an `openawf` key, with the task's instructions in the Markdown body. A workflow can reference a task with `$ref`, either by path or as `[<namespace>#]<id>@<version>`.
 
+A workflow has `openawf`, `name`, `start`, `orchestration` and `tasks`. It also takes `summary`, `model`, `effort`, `metadata`, `license`, `version`, `sha`, `external-version`, `source` and `mcp`.
+
+`orchestration` maps each task to its transition. A transition is `null` for a terminal task, an edge, or a branch that maps each outcome to an edge. An edge is a task name, or an object with `task`, `retries` and `session` (`fresh` or `resume`).
+
+A task has `body`. It also takes `system`, `summary`, `input`, `outcomes` or `output`, `model`, `effort`, `max-turns`, `timeout`, `metadata`, `license`, `uses`, `version`, `sha`, `external-version` and `source`. `outcomes` maps each outcome name to the JSON Schema of the result it returns. A task without outcomes declares its result in `output`. `{{field}}` in `body` or `system` is a prompt parameter that reads a top-level field of `input`.
+
+A model is written `provider/name`, such as `anthropic/claude-sonnet-5`. A list of models is a fallback chain. `effort` is `low`, `medium` or `high`.
+
+`mcp` maps each server name to a server. A server has `type`: `stdio`, `http` or `sse`. A `stdio` server takes `command` or `package`, `args` and `env`. An `http` or `sse` server takes `url`, `headers` and `oauth`. Every server takes `allow` or `deny`, and `timeout`. A task names servers and `<server>/<tool>` names in `uses`. Credentials appear only as `${NAME}` placeholders in `args`, `env` and `headers`.
+
+Keys starting with `x-` are extensions. They are kept by `bundle` and `seal`, and they are hashed.
+
+## Validation
+
+`awf validate` checks structure against the JSON Schema, then the graph, then the sha. It reports an error when:
+
+- `start` names no task, or an edge names a task not in `tasks`.
+- A task has no orchestration key, or an orchestration key names no task.
+- A task with `outcomes` has a plain edge or `null` instead of a branch.
+- A branch names an undeclared outcome, misses one of the task's outcomes, or belongs to a task with no `outcomes`.
+- A task has both `outcomes` and `output`, or an outcome's schema declares a property named `outcome`.
+- No task is terminal, or a task reachable from `start` has no path to a terminal task.
+- `uses` names a server not in `mcp`, or a tool that its server's `allow` leaves out or its `deny` lists.
+- A prompt parameter names a field that is not a top-level property of the task's `input`, or the task has no `input`.
+- A server has both `allow` and `deny`, an empty `allow`, or a field its `type` does not take.
+- A `stdio` server has neither or both of `command` and `package`, or an `http` or `sse` server has no `url`.
+- An `mcpb` package has no `file-sha256`, or a package `version` is `latest`.
+- A non-null `sha` does not match the content.
+- A `$ref` does not resolve, or its target does not validate.
+
+A task that is unreachable from `start` is a warning.
+
+`seal` hashes the canonical form of spec section 8.2: the bundled document as JSON, with empty optional members omitted, plain edges written as task names, and the top-level `sha` and `version` removed, serialized with RFC 8785 and hashed with SHA-256.
+
 ## Stores
 
 `awf` keeps documents in a store, a `.awf` directory:

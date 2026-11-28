@@ -52,7 +52,7 @@ func TestImportBundles(t *testing.T) {
 	root := project(t)
 	sealed(t, store.Task, "build", "0.1.0")
 	path := filepath.Join(root, "wf.yaml")
-	doc := "openawf: 0.1.0\nname: wf\nsha: null\nstart: build\norchestration:\n  build: null\ntasks:\n  build:\n    $ref: build@0.1.0\n"
+	doc := "openawf: 0.1.0\nname: wf\nsha: null\nstart: build\norchestration:\n  build:\n    fail: build\n    pass: finish\n  finish: null\ntasks:\n  build:\n    $ref: build@0.1.0\n  finish:\n    body: Done.\n"
 	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
 		t.Fatal(err)
 	}

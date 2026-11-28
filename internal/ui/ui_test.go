@@ -168,13 +168,13 @@ func TestEventsOnRefChange(t *testing.T) {
 	task, _ := create(t, s, store.Task, "build")
 	wf, v := create(t, s, store.Workflow, "deploy")
 	rewrite(t, wf, "start: start", "start: build")
-	rewrite(t, wf, "  start: null", "  build: null")
+	rewrite(t, wf, "  start:\n    fail: start\n", "  build:\n    fail: build\n")
 	data, err := os.ReadFile(wf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	head, _, _ := strings.Cut(string(data), "tasks:")
-	if err := os.WriteFile(wf, []byte(head+"tasks:\n  build:\n    $ref: build@0.1.0\n"), 0o644); err != nil {
+	if err := os.WriteFile(wf, []byte(head+"tasks:\n  build:\n    $ref: build@0.1.0\n  finish:\n    body: Done.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

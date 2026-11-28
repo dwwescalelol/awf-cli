@@ -105,15 +105,25 @@ func draft[T any](s *store.Store, kind store.DocumentKind, id store.ID, previous
 }
 
 func blankWorkflow(id string) *manifest.Workflow {
-	const start = "start"
+	const start, finish = "start", "finish"
 	task := blankTask(start)
 	task.OpenAWF = version.Version{}
+	end := &manifest.Task{
+		Summary: "What the last task does.",
+		Body:    manifest.Body("# finish\n\nDescribe how the workflow reports its result.\n"),
+	}
 	return &manifest.Workflow{
-		OpenAWF:       schema.SpecVersion,
-		Name:          id,
-		Start:         start,
-		Orchestration: manifest.Orchestration{start: manifest.Transition{}},
-		Tasks:         manifest.Tasks{start: manifest.TaskEntry{Task: task}},
+		OpenAWF: schema.SpecVersion,
+		Name:    id,
+		Start:   start,
+		Orchestration: manifest.Orchestration{
+			start:  manifest.Transition{Branch: manifest.Branch{"pass": {Task: finish}, "fail": {Task: start}}},
+			finish: manifest.Transition{},
+		},
+		Tasks: manifest.Tasks{
+			start:  manifest.TaskEntry{Task: task},
+			finish: manifest.TaskEntry{Task: end},
+		},
 	}
 }
 
@@ -121,6 +131,14 @@ func blankTask(id string) *manifest.Task {
 	return &manifest.Task{
 		OpenAWF: schema.SpecVersion,
 		Summary: "What this task does.",
-		Body:    manifest.Body(fmt.Sprintf("# %s\n\nDescribe the work this task performs, and what it returns.\n", id)),
+		Outcomes: manifest.Outcomes{
+			{Name: "pass", Schema: map[string]any{"type": "object"}},
+			{Name: "fail", Schema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"reason": map[string]any{"type": "string"}},
+				"required":   []any{"reason"},
+			}},
+		},
+		Body: manifest.Body(fmt.Sprintf("# %s\n\nDescribe the work this task performs, and what it returns.\n", id)),
 	}
 }

@@ -210,7 +210,7 @@ details.task:first-child { border-top: 0; }
 details.task > summary {
   list-style: none; cursor: pointer; display: grid;
   grid-template-columns: 14px minmax(0, max-content) minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline;
-  padding: 14px 18px; border-left: 3px solid transparent;
+  padding: 14px 18px;
 }
 details.task > summary::-webkit-details-marker { display: none; }
 details.task > summary::before {
@@ -218,11 +218,11 @@ details.task > summary::before {
   transform: translateY(-2px) rotate(-45deg); transition: transform .15s; justify-self: center;
 }
 details.task[open] > summary::before { transform: translateY(-4px) rotate(45deg); }
-details.task.current > summary { border-left-color: var(--accent); background: var(--sunken); }
+details.task.current > summary { background: var(--sunken); }
 .task .name { font: 600 15px var(--mono); overflow-wrap: anywhere; }
 .task .name .v { font-weight: 400; color: var(--muted); margin-left: 8px; font-size: 13px; }
 .task .brief { color: var(--muted); font-size: 14px; min-width: 0; }
-.tags { display: flex; gap: 6px; }
+.tags { display: flex; align-items: center; align-self: center; gap: 6px; }
 .tag { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 5px; background: var(--sunken); color: var(--muted); border: 1px solid var(--rule); white-space: nowrap; }
 .tag.start, .tag.end, .tag.sealed { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .tag.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
@@ -238,12 +238,12 @@ ul.next li { font-family: var(--mono); font-size: 13px; }
 ul.next .on { display: inline-block; min-width: 5ch; font-weight: 600; }
 ul.next .arrow { color: var(--muted); margin: 0 6px; }
 ul.next .policy { color: var(--muted); font-family: var(--sans); font-size: 12.5px; margin-left: 8px; }
-.tag.artifact { color: var(--accent); background: transparent; border-color: var(--accent-soft); }
+.tag.creates { color: var(--accent); background: transparent; border-color: var(--accent-soft); }
 .artifacts { margin: 0 0 18px; }
 .artifacts h3 { font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
 .artifact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; align-items: start; }
 .artifact-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.artifact { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
+.artifact { border: 1px solid var(--rule); border-radius: 8px; padding: 8px 12px; }
 .artifact-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .artifact-name { font: 600 13px var(--mono); }
 .artifact .source { font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -360,7 +360,7 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
             <span class="brief">{{.Summary}}</span>
             <span class="tags">
               {{if .Start}}<span class="tag start">start</span>{{end}}
-              {{with .Artifacts}}<span class="tag artifact">tags {{len .}} artifact{{if gt (len .) 1}}s{{end}}</span>{{end}}
+              {{with .Artifacts}}<span class="tag creates">tags {{len .}} artifact{{if gt (len .) 1}}s{{end}}</span>{{end}}
               {{with .SHA}}<span class="tag sealed" title="{{.}}">sealed</span>{{end}}
               {{if .Unreachable}}<span class="tag warn">unreachable</span>{{end}}
             </span>

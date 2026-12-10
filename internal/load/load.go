@@ -152,7 +152,7 @@ func (f *WorkflowFile) read(path string, s *store.Store, at *store.Entry, read R
 	if len(invalid) > 0 {
 		return invalid
 	}
-	refs, sources, unresolved := bundle(f.Doc, base(path, s), s, read)
+	refs, sources, unresolved := bundle(f.Doc, base(path), s, read)
 	f.Refs, f.Sources = refs, sources
 	w, errs := compile(f.Doc)
 	if errs = append(unresolved, errs...); len(errs) > 0 {
@@ -175,12 +175,9 @@ func (f *WorkflowFile) read(path string, s *store.Store, at *store.Entry, read R
 	return nil
 }
 
-// base is the directory a relative $ref resolves against: the parent of the
-// store in scope, or the workflow's own directory when there is no store.
-func base(path string, s *store.Store) string {
-	if s != nil {
-		return filepath.Dir(s.Dir())
-	}
+// base is the directory a relative $ref resolves against: the workflow's own
+// directory (spec section 3.4).
+func base(path string) string {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	}

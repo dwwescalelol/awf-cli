@@ -35,8 +35,8 @@ done
 for f in "$out"/examples/workflows/*.yaml; do
   store workflow "$(basename "$f" .yaml)" yaml "$f"
 done
-# A path $ref names a task file. Point it at that task's store entry, which
-# resolves against the directory that holds .awf.
+# A path $ref names a task file. Point it at that task's store entry, relative
+# to the workflow's own directory.
 for f in "$root"/.awf/_/workflow/*/*.yaml; do
   sed -n 's/^ *\$ref: *//p' "$f" | while read -r ref; do
     case $ref in *@*) continue ;; esac
@@ -46,7 +46,7 @@ for f in "$root"/.awf/_/workflow/*/*.yaml; do
     fi
     entry=$(ls "$root/.awf/_/task/$id" 2>/dev/null | head -n 1)
     [ -n "$entry" ] || continue
-    sed -i.bak "s#\$ref: *$ref\$#\$ref: .awf/_/task/$id/$entry#" "$f"
+    sed -i.bak "s#\$ref: *$ref\$#\$ref: ../../task/$id/$entry#" "$f"
     rm "$f.bak"
   done
 done

@@ -24,7 +24,19 @@ const (
 	loopR     = 10
 	loopLead  = 10
 	loopInset = 24
+	badgeW    = 15
 )
+
+func badges(t *awf.Task) int {
+	n := 0
+	if len(t.Uses) > 0 {
+		n++
+	}
+	if len(t.Artifacts) > 0 {
+		n++
+	}
+	return n
+}
 
 type node struct {
 	state     *awf.State
@@ -58,7 +70,7 @@ type layered struct {
 func layout(w *awf.Workflow) *layered {
 	l := &layered{byKey: make(map[*awf.State]*node, len(w.States))}
 	for _, s := range w.States {
-		n := &node{state: s, pre: -1, w: max(minNodeW, float64(len(s.Task.Name))*charW+32)}
+		n := &node{state: s, pre: -1, w: max(minNodeW, float64(len(s.Task.Name))*charW+32+float64(badges(s.Task))*badgeW)}
 		l.nodes = append(l.nodes, n)
 		l.byKey[s] = n
 	}
@@ -225,7 +237,11 @@ func (l *layered) span(i int) float64 {
 // SVG draws the workflow's state machine. The start is marked by an entry
 // arrow and each terminal state by a double outline, as in an automaton
 // diagram. Each node links to its task's section of the page.
-func SVG(w *awf.Workflow) (template.HTML, error) {
+func SVG(w *awf.Workflow) (template.HTML, error) { return draw(w, false) }
+
+func FullSVG(w *awf.Workflow) (template.HTML, error) { return draw(w, true) }
+
+func draw(w *awf.Workflow, full bool) (template.HTML, error) {
 	l := layout(w)
 
 	right := 0.0
@@ -262,7 +278,10 @@ func SVG(w *awf.Workflow) (template.HTML, error) {
 	lo, hi := leftEdge-float64(len(leftLanes))*laneGap, right+float64(len(rightLanes))*laneGap
 	grow := func(l, h float64) { lo, hi = min(lo, l), max(hi, h) }
 
-	g := graph{Name: w.Name}
+	g := graph{Name: w.Name, ID: "fsm"}
+	if full {
+		g.ID = "full"
+	}
 	if w.Start != nil {
 		s := l.byKey[w.Start]
 		g.Entry = &entry{X: s.cx(), Y: pad, Top: pad + 5, End: s.y - 1}
@@ -283,7 +302,7 @@ func SVG(w *awf.Workflow) (template.HTML, error) {
 	}
 
 	path := func(a arc, format string, args ...any) {
-		g.Edges = append(g.Edges, edgePath{From: a.from.state.Task.Name, To: a.to.state.Task.Name, D: fmt.Sprintf(format, args...)})
+		g.Edges = append(g.Edges, edgePath{From: a.from.state.Task.Name, To: a.to.state.Task.Name, Resume: a.edge.Session == awf.Resume, D: fmt.Sprintf(format, args...)})
 	}
 	for i, a := range l.arcs {
 		if a.from == a.to {
@@ -292,7 +311,7 @@ func SVG(w *awf.Workflow) (template.HTML, error) {
 			x, y := a.from.x+loopInset, a.from.y
 			top := y - loopLead
 			path(a, "M%.1f,%.1f V%.1f A%d,%d 0 0 0 %.1f,%.1f V%.1f", x+loopR, y, top, loopR, loopR, x-loopR, top, y-1)
-			grow(g.label(a.edge, x-loopR-6, top-loopR/2, true))
+			grow(g.label(a.edge, x-loopR-6, top-loopR/2, "end"))
 			continue
 		}
 
@@ -318,7 +337,11 @@ func SVG(w *awf.Workflow) (template.HTML, error) {
 				x1, y1, x-corner*side, x, y1, x, y1+corner*dir, y2-corner*dir, x, y2, x-corner*side, y2, x2)
 			// Beside the lane where it leaves its source, so labels of lanes
 			// that run side by side do not meet.
-			grow(g.label(a.edge, x+6*side, y1+dir*(nodeH/2+10), left))
+			anchor := "start"
+			if left {
+				anchor = "end"
+			}
+			grow(g.label(a.edge, x+6*side, y1+dir*(nodeH/2+10), anchor))
 			continue
 		}
 
@@ -329,7 +352,11 @@ func SVG(w *awf.Workflow) (template.HTML, error) {
 		sy, ty := a.from.bottom(), a.to.y-1
 		mid := (sy + ty) / 2
 		path(a, "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f", sx, sy, sx, mid, tx, mid, tx, ty)
-		grow(g.label(a.edge, (sx+tx)/2+7, mid, false))
+		grow(g.label(a.edge, (sx+tx)/2, mid, "middle"))
+	}
+	if full {
+		right, bottom := g.resources(l, hi)
+		hi, g.Height = max(hi, right), max(bottom, 0)
 	}
 
 	for _, n := range l.nodes {
@@ -343,16 +370,26 @@ func SVG(w *awf.Workflow) (template.HTML, error) {
 		if n.state == w.Start {
 			cls += " start"
 		}
-		g.Nodes = append(g.Nodes, box{
-			Name: n.state.Task.Name, Class: cls, Terminal: n.state.IsTerminal(),
+		t := n.state.Task
+		b := box{
+			Name: t.Name, Title: nodeTitle(n.state), Class: cls, Terminal: n.state.IsTerminal(),
 			X: n.x, Y: n.y, W: n.w, H: nodeH,
 			InnerX: n.x + 3.5, InnerY: n.y + 3.5, InnerW: n.w - 7, InnerH: nodeH - 7,
-			CX: n.cx(), TextY: n.midY() + 4.5,
-		})
+			CX: n.cx() - float64(badges(t))*badgeW/2, TextY: n.midY() + 4.5,
+		}
+		x := n.right() - 12
+		if len(t.Artifacts) > 0 {
+			b.Artifact = &mark{X: x - 5, Y: n.midY()}
+			x -= badgeW
+		}
+		if len(t.Uses) > 0 {
+			b.Server = &mark{X: x - 5, Y: n.midY()}
+		}
+		g.Nodes = append(g.Nodes, b)
 	}
 
 	g.MinX = min(0, lo-pad)
-	g.Width, g.Height = hi+pad-g.MinX, bottom+pad
+	g.Width, g.Height = hi+pad-g.MinX, max(bottom, g.Height)+pad
 	var b strings.Builder
 	if err := pages.ExecuteTemplate(&b, "graph", g); err != nil {
 		return "", err
@@ -362,7 +399,9 @@ func SVG(w *awf.Workflow) (template.HTML, error) {
 
 type graph struct {
 	MinX, Width, Height float64
-	Name                string
+	Name, ID            string
+	Res                 []resBox
+	Links               []edgePath
 	Entry               *entry
 	Edges               []edgePath
 	Nodes               []box
@@ -371,16 +410,176 @@ type graph struct {
 
 type entry struct{ X, Y, Top, End float64 }
 
-type edgePath struct{ From, To, D string }
+type edgePath struct {
+	From, To, D, Class string
+	Resume             bool
+}
+
+type resBox struct {
+	Key, Label, Href, Class string
+	X, Y, W, H, TX, TY float64
+	D                  string
+}
+
+const (
+	resH   = 28
+	resGap = 10
+	colGap = 56
+)
+
+type res struct {
+	key, label, href, class string
+	from                    []float64
+	box                     *resBox
+}
+
+func (g *graph) resources(l *layered, hi float64) (float64, float64) {
+	var tools, arts []*res
+	find := func(list *[]*res, key, label, href, class string) *res {
+		for _, r := range *list {
+			if r.key == key {
+				return r
+			}
+		}
+		r := &res{key: key, label: label, href: href, class: class}
+		*list = append(*list, r)
+		return r
+	}
+	type link struct {
+		from    *node
+		tool    *res
+		art     *res
+		viaTool *res
+	}
+	var links []link
+	for _, n := range l.nodes {
+		t := n.state.Task
+		for _, u := range t.Uses {
+			tr := find(&tools, u.String(), u.String(), "#mcp-"+u.Server.Name, "tool")
+			tr.from = append(tr.from, n.midY())
+			links = append(links, link{from: n, tool: tr})
+			for _, a := range u.Server.Artifacts {
+				if u.Tool != "" && a.Tool != u.String() {
+					continue
+				}
+				ar := find(&arts, a.Name, a.Name, "#art-"+a.Name, "artifact")
+				links = append(links, link{art: ar, viaTool: tr})
+			}
+		}
+		for _, a := range t.Artifacts {
+			if a.Tool == "" {
+				ar := find(&arts, a.Name, a.Name, "#art-"+a.Name, "artifact")
+				ar.from = append(ar.from, n.midY())
+				links = append(links, link{from: n, art: ar})
+			}
+		}
+	}
+	right, bottom := hi, 0.0
+	column := func(list []*res, x float64) float64 {
+		w := 0.0
+		for _, r := range list {
+			w = max(w, float64(len(r.label))*labelChar+28)
+		}
+		slices.SortStableFunc(list, func(a, b *res) int { return compareFloat(mean(a.from), mean(b.from)) })
+		y := 0.0
+		for _, r := range list {
+			top := max(mean(r.from)-resH/2, y, pad)
+			r.box = &resBox{Key: r.key, Label: r.label, Href: r.href, Class: r.class, X: x, Y: top, W: w, H: resH, TX: x + 12, TY: top + resH/2 + 4}
+			y = top + resH + resGap
+			bottom = max(bottom, top+resH)
+		}
+		return w
+	}
+	x := hi + colGap
+	if len(tools) > 0 {
+		x += column(tools, x) + colGap
+	}
+	for _, lk := range links {
+		if lk.viaTool != nil {
+			lk.art.from = append(lk.art.from, lk.viaTool.box.Y+resH/2)
+		}
+	}
+	if len(arts) > 0 {
+		x += column(arts, x)
+		for _, r := range arts {
+			b := r.box
+			b.D = fmt.Sprintf("M%.1f,%.1f H%.1f L%.1f,%.1f L%.1f,%.1f H%.1f Z", b.X, b.Y, b.X+b.W-10, b.X+b.W, b.Y+resH/2, b.X+b.W-10, b.Y+resH, b.X)
+		}
+	} else {
+		x -= colGap
+	}
+	right = max(right, x)
+	curve := func(x1, y1, x2, y2 float64) string {
+		mid := (x1 + x2) / 2
+		return fmt.Sprintf("M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f", x1, y1, mid, y1, mid, y2, x2-1, y2)
+	}
+	seen := make(map[string]bool)
+	for _, lk := range links {
+		var e edgePath
+		switch {
+		case lk.tool != nil:
+			b := lk.tool.box
+			e = edgePath{From: lk.from.state.Task.Name, To: lk.tool.key, Class: "calls", D: curve(lk.from.right(), lk.from.midY(), b.X, b.Y+resH/2)}
+		case lk.viaTool != nil:
+			t, a := lk.viaTool.box, lk.art.box
+			e = edgePath{From: lk.viaTool.key, To: lk.art.key, Class: "creates", D: curve(t.X+t.W, t.Y+resH/2, a.X, a.Y+resH/2)}
+		default:
+			a := lk.art.box
+			e = edgePath{From: lk.from.state.Task.Name, To: lk.art.key, Class: "creates", D: curve(lk.from.right(), lk.from.midY(), a.X, a.Y+resH/2)}
+		}
+		if !seen[e.D] {
+			seen[e.D] = true
+			g.Links = append(g.Links, e)
+		}
+	}
+	for _, r := range append(tools, arts...) {
+		g.Res = append(g.Res, *r.box)
+	}
+	return right, bottom
+}
+
+func mean(v []float64) float64 {
+	if len(v) == 0 {
+		return 0
+	}
+	sum := 0.0
+	for _, x := range v {
+		sum += x
+	}
+	return sum / float64(len(v))
+}
 
 type box struct {
-	Name, Class            string
+	Name, Title, Class     string
 	Terminal               bool
+	Server, Artifact       *mark
 	X, Y, W                float64
 	H                      int
 	InnerX, InnerY, InnerW float64
 	InnerH                 int
 	CX, TextY              float64
+}
+
+type mark struct{ X, Y float64 }
+
+func nodeTitle(s *awf.State) string {
+	t := s.Task
+	lines := []string{t.Name}
+	if len(t.Uses) > 0 {
+		uses := make([]string, len(t.Uses))
+		for i, u := range t.Uses {
+			uses[i] = u.String()
+		}
+		lines = append(lines, "uses "+strings.Join(uses, ", "))
+	}
+	if len(t.Artifacts) > 0 {
+		names := make([]string, len(t.Artifacts))
+		for i, a := range t.Artifacts {
+			names[i] = a.Name
+		}
+		lines = append(lines, "creates "+strings.Join(names, ", "))
+	}
+	return strings.Join(lines, "\n")
 }
 
 type edgeLabel struct {
@@ -401,9 +600,9 @@ func spread(i, n int, width float64) float64 {
 	return (float64(i) - float64(n-1)/2) * step
 }
 
-// label draws an edge's outcome and policy at x, y, ending there when end is
-// set, and returns the horizontal bounds of the text.
-func (g *graph) label(e awf.Edge, x, y float64, end bool) (float64, float64) {
+// label draws an edge's outcome and policy at x, y, anchored there as SVG
+// text-anchor does, and returns the horizontal bounds of the text.
+func (g *graph) label(e awf.Edge, x, y float64, anchor string) (float64, float64) {
 	var policy []string
 	if e.Retries != nil {
 		policy = append(policy, fmt.Sprintf("%d retries", *e.Retries))
@@ -421,20 +620,20 @@ func (g *graph) label(e awf.Edge, x, y float64, end bool) (float64, float64) {
 	if len(policy) > 0 {
 		lines++
 	}
-	l := edgeLabel{X: x, Y: y - float64(lines-1)*7 + 4, Anchor: "start", Policy: strings.Join(policy, ", ")}
+	l := edgeLabel{X: x, Y: y - float64(lines-1)*7 + 4, Anchor: anchor, Policy: strings.Join(policy, ", ")}
 	if e.On != nil {
 		l.On = e.On.Name
-	}
-	if end {
-		l.Anchor = "end"
 	}
 	if e.On != nil {
 		l.DY = 14
 	}
 	g.Labels = append(g.Labels, l)
 	width := float64(max(len(l.On), len(l.Policy))) * labelChar
-	if end {
+	switch anchor {
+	case "end":
 		return x - width, x
+	case "middle":
+		return x - width/2, x + width/2
 	}
 	return x, x + width
 }

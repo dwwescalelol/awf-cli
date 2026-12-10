@@ -1,0 +1,33 @@
+openawf: 0.1.0
+name: sealed
+version: 1.0.0
+sha: sha256-ad40a768eb130298b1e45a174012e286aad34f94868026b4136ad9dc2d7875f5
+start: start
+orchestration:
+  finish: null
+  start:
+    fail: start
+    pass: finish
+tasks:
+  finish:
+    summary: What the last task does.
+    body: |
+      # finish
+      
+      Describe how the workflow reports its result.
+  start:
+    summary: What this task does.
+    outcomes:
+      pass:
+        type: object
+      fail:
+        properties:
+          reason:
+            type: string
+        required:
+          - reason
+        type: object
+    body: |
+      # start
+      
+      Describe the work this task performs, and what it returns.

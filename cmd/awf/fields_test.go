@@ -216,7 +216,7 @@ func TestFieldsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkTaskFields(t, sealedTask.Doc)
+	checkTaskFields(t, &sealedTask.Doc.Task)
 
 	wf, err := create(store.Workflow, "deploy", false)
 	if err != nil {
@@ -270,5 +270,5 @@ func TestFieldsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkTaskFields(t, draft.Doc)
+	checkTaskFields(t, &draft.Doc.Task)
 }

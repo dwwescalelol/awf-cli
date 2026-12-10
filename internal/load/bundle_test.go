@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/dwwescalelol/awf-cli/internal/ref"
-	"github.com/dwwescalelol/awf-cli/internal/version"
 )
 
 func TestBundle(t *testing.T) {
@@ -24,9 +23,6 @@ func TestBundle(t *testing.T) {
 	}
 	if _, ok := diff.Task.Extensions.Value("x-runner"); diff.Task.System == "" || !ok {
 		t.Errorf("diff: got %+v, want system and x-runner kept", diff.Task)
-	}
-	if diff.Task.OpenAWF != (version.Version{}) {
-		t.Errorf("openawf: got %s, want omitted", diff.Task.OpenAWF)
 	}
 }
 

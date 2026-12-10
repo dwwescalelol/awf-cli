@@ -25,7 +25,7 @@ type WorkflowFile struct {
 
 type TaskFile struct {
 	Source []byte
-	Doc    *manifest.Task
+	Doc    *manifest.TaskDocument
 }
 
 func ReadTask(path string, at *store.Entry) (*TaskFile, error) {
@@ -53,7 +53,7 @@ func ParseTask(path string, data []byte, at *store.Entry) (*TaskFile, error) {
 
 func (f *TaskFile) read(front []byte, body string, first int, at *store.Entry) []error {
 	var invalid []error
-	doc, err := manifest.TaskDocument(front, body)
+	doc, err := manifest.TaskJSON(front, body)
 	switch {
 	case errors.Is(err, manifest.ErrReservedBody):
 		invalid = []error{onKey("body", err)}
@@ -71,7 +71,7 @@ func (f *TaskFile) read(front []byte, body string, first int, at *store.Entry) [
 	if len(invalid) > 0 {
 		return invalid
 	}
-	errs := params("", f.Doc, inMarkdown(first))
+	errs := params("", &f.Doc.Task, inMarkdown(first))
 	if err := at.CheckVersion(f.Doc.Version); err != nil {
 		return append(errs, onValue("version", err))
 	}

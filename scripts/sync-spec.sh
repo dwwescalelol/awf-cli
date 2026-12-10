@@ -29,10 +29,25 @@ store() {
   cp "$4" "$dir/$name.$3"
 }
 rm -rf "$root/.awf/_"
+for f in "$out"/examples/tasks/*.md; do
+  store task "$(basename "$f" .md)" md "$f"
+done
 for f in "$out"/examples/workflows/*.yaml; do
   store workflow "$(basename "$f" .yaml)" yaml "$f"
 done
-for f in "$out"/examples/tasks/*.md; do
-  store task "$(basename "$f" .md)" md "$f"
+# A path $ref names a task file. Point it at that task's store entry, relative
+# to the workflow's own directory.
+for f in "$root"/.awf/_/workflow/*/*.yaml; do
+  sed -n 's/^ *\$ref: *//p' "$f" | while read -r ref; do
+    case $ref in *@*) continue ;; esac
+    id=$(basename "$ref" .md)
+    if [ ! -d "$root/.awf/_/task/$id" ]; then
+      id=$(basename "$(dirname "$ref")")
+    fi
+    entry=$(ls "$root/.awf/_/task/$id" 2>/dev/null | head -n 1)
+    [ -n "$entry" ] || continue
+    sed -i.bak "s#\$ref: *$ref\$#\$ref: ../../task/$id/$entry#" "$f"
+    rm "$f.bak"
+  done
 done
 echo "synced $tag"

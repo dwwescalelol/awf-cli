@@ -26,7 +26,7 @@ orchestration:
 tasks:
   intake:
     summary: Read the incident and decide what kind it is.
-    outcomes: {bug: {}, question: {}, noise: {}}
+    output: {outcomes: {bug: {}, question: {}, noise: {}}}
     uses: [tracker]
     body: |
       # Intake
@@ -38,16 +38,17 @@ tasks:
 
       <script>alert(1)</script>
   reproduce:
-    outcomes: {ok: {}, flaky: {}}
+    output: {outcomes: {ok: {}, flaky: {}}}
     body: Reproduce it.
   fix:
     model: anthropic/claude-opus-5-5
-    outcomes:
-      pass:
-        type: object
-        properties:
-          diff: {type: string}
-      fail: {}
+    output:
+      outcomes:
+        pass:
+          type: object
+          properties:
+            diff: {type: string}
+        fail: {}
     body: Fix it.
   answer:
     body: Answer it.

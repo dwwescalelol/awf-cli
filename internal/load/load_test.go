@@ -37,7 +37,7 @@ func TestWorkflowErrors(t *testing.T) {
 		{file: "trapped.yaml", want: []error{awf.ErrNoTerminal}},
 		{file: "noedge.yaml", want: []error{ErrNoEdge}},
 		{file: "nooutcomes.yaml", want: []error{ErrNoOutcomes}},
-		{file: "outcomeoutput.yaml", want: []error{schema.ErrOutcomesAndOutput}},
+		{file: "misfit.yaml", want: []error{ErrMisfit, ErrMisfit, ErrMisfit}},
 		{file: "outcomeproperty.yaml", want: []error{schema.ErrOutcomeProperty}},
 	}
 	for _, tt := range tests {
@@ -69,10 +69,10 @@ func TestTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadTask: %v", err)
 	}
-	if f.Doc.OpenAWF.String() != "0.1.0" || len(f.Doc.Outcomes) != 2 {
+	if f.Doc.OpenAWF.String() != "0.1.0" || len(f.Doc.Output.Outcomes) != 2 {
 		t.Errorf("got %+v", f.Doc)
 	}
-	if names := f.Doc.Outcomes.Names(); names[0] != "ok" || names[1] != "fail" {
+	if names := f.Doc.Output.Outcomes.Names(); names[0] != "ok" || names[1] != "fail" {
 		t.Errorf("outcomes: got %q, want declaration order", names)
 	}
 }

@@ -10,17 +10,18 @@ metadata:
 license: Apache-2.0
 input:
   branch: string
+output:
+  outcomes:
+    ok:
+      type: object
+    fail:
+      type: object
 model:
   - anthropic/claude-opus-5
   - openai/gpt-6
 effort: low
 max-turns: 5
 timeout: 30000
-outcomes:
-  ok:
-    type: object
-  fail:
-    type: object
 uses:
   - fs
   - gh

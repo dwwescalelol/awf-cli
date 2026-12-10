@@ -20,15 +20,13 @@ var (
 	ErrNoVersion    = errors.New("missing version")
 	ErrNotSupported = errors.New("unsupported version")
 
-	ErrOutcomesAndOutput = errors.New("a task has both outcomes and output")
-	ErrOutcomeProperty   = errors.New(`an outcome's schema declares a property named "outcome"`)
+	ErrOutcomeProperty = errors.New(`an outcome's schema declares a property named "outcome"`)
 )
 
 // named maps the location of a schema whose "not" encodes an error of spec
 // section 7.1 to that error.
 var named = map[string]error{
-	"task.json#/$defs/task": ErrOutcomesAndOutput,
-	"task.json#/$defs/task/properties/outcomes/additionalProperties": ErrOutcomeProperty,
+	"task.json#/$defs/task/properties/output/oneOf/0/properties/outcomes/additionalProperties": ErrOutcomeProperty,
 }
 
 type Violation struct {

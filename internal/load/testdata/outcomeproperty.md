@@ -1,9 +1,10 @@
 ---
 openawf: 0.1.0
-outcomes:
-  ok:
-    properties:
-      outcome: {}
+output:
+  outcomes:
+    ok:
+      properties:
+        outcome: {}
 sha: null
 ---
 

@@ -40,22 +40,23 @@ tasks:
       tags:
         - review
     license: MIT
+    output:
+      outcomes:
+        ok:
+          type: object
+        fail:
+          properties:
+            reason:
+              type: string
+          required:
+            - reason
+          type: object
     model:
       - anthropic/claude-sonnet-5
       - openai/gpt-6
     effort: high
     max-turns: 10
     timeout: 600000
-    outcomes:
-      ok:
-        type: object
-      fail:
-        properties:
-          reason:
-            type: string
-        required:
-          - reason
-        type: object
     uses:
       - fs
       - gh

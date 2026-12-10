@@ -129,14 +129,14 @@ func blankWorkflow(id string) *manifest.Workflow {
 func blankTask(id string) *manifest.Task {
 	return &manifest.Task{
 		Summary: "What this task does.",
-		Outcomes: manifest.Outcomes{
+		Output: manifest.Output{Outcomes: manifest.Outcomes{
 			{Name: "pass", Schema: map[string]any{"type": "object"}},
 			{Name: "fail", Schema: map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"reason": map[string]any{"type": "string"}},
 				"required":   []any{"reason"},
 			}},
-		},
+		}},
 		Body: manifest.Body(fmt.Sprintf("# %s\n\nDescribe the work this task performs, and what it returns.\n", id)),
 	}
 }

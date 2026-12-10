@@ -51,7 +51,7 @@ func TestTaskPage(t *testing.T) {
 		Effort:          manifest.Low,
 		MaxTurns:        3,
 		Timeout:         1500,
-		Output:          map[string]any{"type": "string"},
+		Output:          manifest.Output{Schema: map[string]any{"type": "string"}},
 		Body:            "Say hello.",
 	}
 	if err := Task(&out, "hello.md", "hello", nil, doc); err != nil {

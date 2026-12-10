@@ -6,11 +6,12 @@ summary: Produce a diff for the branch.
 input:
   branch: string
 model: anthropic/claude-opus-5
-outcomes:
-  ok:
-    type: object
-  fail:
-    type: object
+output:
+  outcomes:
+    ok:
+      type: object
+    fail:
+      type: object
 system: You write diffs.
 uses:
   - fs

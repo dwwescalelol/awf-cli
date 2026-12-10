@@ -24,8 +24,8 @@ import (
 var templates embed.FS
 
 var pages = template.Must(template.New("").Funcs(template.FuncMap{
-	"f":  func(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) },
-	"f0": func(v float64) string { return strconv.FormatFloat(v, 'f', 0, 64) },
+	"f":    func(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) },
+	"f0":   func(v float64) string { return strconv.FormatFloat(v, 'f', 0, 64) },
 	"vars": vars,
 }).ParseFS(templates, "*.html.tmpl"))
 

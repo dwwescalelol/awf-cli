@@ -31,7 +31,7 @@ sealed sha256-5042646b86a11f52761215bcae60b4ac54a11ff99e115263fdc7683595861230
 $ awf render workflow hello@0.1.0
 ```
 
-`awf validate` checks a document against [spec section 7](https://github.com/dwwescalelol/OpenAWF-Specification/blob/main/versions/0.1.0.md#7-validation). `awf seal` writes the sha of [spec section 8.2](https://github.com/dwwescalelol/OpenAWF-Specification/blob/main/versions/0.1.0.md#82-hash). [.awf/_/](.awf/_/) holds example workflows and tasks.
+`awf validate` checks a document against [spec section 6](https://github.com/dwwescalelol/OpenAWF-Specification/blob/v0.1.0-draft.1/0.1.0/spec.md#6-validation). `awf seal` writes the sha of [spec section 7.2](https://github.com/dwwescalelol/OpenAWF-Specification/blob/v0.1.0-draft.1/0.1.0/spec.md#72-hash). [.awf/_/](.awf/_/) holds example workflows and tasks.
 
 ## Commands
 
@@ -78,6 +78,8 @@ GOOS=js GOARCH=wasm go build ./cmd/awf-wasm
 ```
 
 `cmd/awf-wasm` is the browser build that the openawf.org playground runs.
+
+`internal/schema/<version>/` holds the spec's schemas and examples. `scripts/sync-spec.sh` copies them from OpenAWF-Specification at the tag in `spec.version`, and writes each example into `.awf/_/`. A spec update is: change `spec.version`, run the script, commit.
 
 ## License
 

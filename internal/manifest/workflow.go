@@ -146,8 +146,8 @@ type TaskEntry struct {
 	Ref  string
 }
 
+// Task is a task's fields, as defined in place in a workflow's tasks.
 type Task struct {
-	OpenAWF         version.Version `yaml:"openawf,omitempty"`
 	Version         version.Version `yaml:"version,omitempty"`
 	SHA             *string         `yaml:"sha,omitempty"`
 	ExternalVersion string          `yaml:"external-version,omitempty"`

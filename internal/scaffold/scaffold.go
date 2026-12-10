@@ -30,7 +30,7 @@ func Create(s *store.Store, kind store.DocumentKind, id store.ID) error {
 	case fresh:
 		data, err = Blank(kind, id, version.Version{})
 	case kind == store.Task:
-		data, err = draft(s, kind, id, previous, manifest.UnmarshalTask, manifest.MarshalTask, func(t *manifest.Task) {
+		data, err = draft(s, kind, id, previous, manifest.UnmarshalTask, manifest.MarshalTask, func(t *manifest.TaskDocument) {
 			t.Version, t.SHA = version.Version{}, nil
 		})
 	default:
@@ -44,7 +44,7 @@ func Create(s *store.Store, kind store.DocumentKind, id store.ID) error {
 	return s.WriteDraft(kind, id, data)
 }
 
-func CopyTask(s *store.Store, id store.ID, doc *manifest.Task) error {
+func CopyTask(s *store.Store, id store.ID, doc *manifest.TaskDocument) error {
 	doc.Version, doc.SHA = version.Version{}, nil
 	data, err := manifest.MarshalTask(doc)
 	if err != nil {
@@ -64,7 +64,7 @@ func CopyWorkflow(s *store.Store, id store.ID, doc *manifest.Workflow) error {
 
 func Blank(kind store.DocumentKind, id store.ID, v version.Version) ([]byte, error) {
 	if kind == store.Task {
-		t := blankTask(id.String())
+		t := &manifest.TaskDocument{OpenAWF: schema.SpecVersion, Task: *blankTask(id.String())}
 		t.Version = v
 		if err := sealBlank(v, &t.SHA, func() (string, error) { return seal.Task(t) }); err != nil {
 			return nil, err
@@ -107,7 +107,6 @@ func draft[T any](s *store.Store, kind store.DocumentKind, id store.ID, previous
 func blankWorkflow(id string) *manifest.Workflow {
 	const start, finish = "start", "finish"
 	task := blankTask(start)
-	task.OpenAWF = version.Version{}
 	end := &manifest.Task{
 		Summary: "What the last task does.",
 		Body:    manifest.Body("# finish\n\nDescribe how the workflow reports its result.\n"),
@@ -129,7 +128,6 @@ func blankWorkflow(id string) *manifest.Workflow {
 
 func blankTask(id string) *manifest.Task {
 	return &manifest.Task{
-		OpenAWF: schema.SpecVersion,
 		Summary: "What this task does.",
 		Outcomes: manifest.Outcomes{
 			{Name: "pass", Schema: map[string]any{"type": "object"}},

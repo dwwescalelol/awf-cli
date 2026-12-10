@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dwwescalelol/awf-cli/internal/version"
 	"github.com/goccy/go-yaml"
 )
 
@@ -44,7 +45,9 @@ func Declares(data []byte) bool {
 	return declaration.Match(data)
 }
 
-func TaskDocument(front []byte, body string) ([]byte, error) {
+// TaskJSON joins a task document's frontmatter and body into one JSON object,
+// the form task.json validates.
+func TaskJSON(front []byte, body string) ([]byte, error) {
 	raw, err := yaml.YAMLToJSON(front)
 	if err != nil {
 		return nil, err
@@ -62,7 +65,37 @@ func TaskDocument(front []byte, body string) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-func UnmarshalTask(data []byte) (*Task, error) {
+// TaskDocument is a standalone task: a Markdown file whose frontmatter holds
+// openawf and the task's fields, and whose body is the Markdown under it.
+type TaskDocument struct {
+	OpenAWF version.Version
+	Task
+}
+
+func (d *TaskDocument) UnmarshalYAML(data []byte) error {
+	var head struct {
+		OpenAWF version.Version `yaml:"openawf"`
+	}
+	if err := yaml.Unmarshal(data, &head); err != nil {
+		return err
+	}
+	d.OpenAWF = head.OpenAWF
+	return yaml.Unmarshal(data, &d.Task)
+}
+
+func (d TaskDocument) MarshalYAML() (any, error) {
+	fields, err := d.Task.MarshalYAML()
+	if err != nil {
+		return nil, err
+	}
+	out := yaml.MapSlice{}
+	if d.OpenAWF != (version.Version{}) {
+		out = append(out, yaml.MapItem{Key: "openawf", Value: d.OpenAWF})
+	}
+	return append(out, fields.(yaml.MapSlice)...), nil
+}
+
+func UnmarshalTask(data []byte) (*TaskDocument, error) {
 	front, body, err := SplitTask(data)
 	if err != nil {
 		return nil, err
@@ -70,8 +103,8 @@ func UnmarshalTask(data []byte) (*Task, error) {
 	return DecodeTask(front, body)
 }
 
-func DecodeTask(front []byte, body string) (*Task, error) {
-	var t Task
+func DecodeTask(front []byte, body string) (*TaskDocument, error) {
+	var t TaskDocument
 	if err := yaml.Unmarshal(front, &t); err != nil {
 		return nil, err
 	}
@@ -79,7 +112,7 @@ func DecodeTask(front []byte, body string) (*Task, error) {
 	return &t, nil
 }
 
-func MarshalTask(t *Task) ([]byte, error) {
+func MarshalTask(t *TaskDocument) ([]byte, error) {
 	front := *t
 	front.SHA, front.Body = nil, ""
 	fields, err := yaml.MarshalWithOptions(front, yaml.UseLiteralStyleIfMultiline(true), yaml.IndentSequence(true))

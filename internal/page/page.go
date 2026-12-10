@@ -30,9 +30,9 @@ func task(w io.Writer, path string, data []byte, at *store.Entry) error {
 	}
 	f, err := load.ParseTask(path, data, at)
 	if err != nil {
-		return invalid(w, path, render.TaskHeader(name, f.Doc), f.Source, err, render.Scope{}, "")
+		return invalid(w, path, render.TaskHeader(name, &f.Doc.Task), f.Source, err, render.Scope{}, "")
 	}
-	return render.Task(w, path, name, f.Source, f.Doc)
+	return render.Task(w, path, name, f.Source, &f.Doc.Task)
 }
 
 func invalid(w io.Writer, path string, h render.Header, source []byte, cause error, scope render.Scope, live string) error {

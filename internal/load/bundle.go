@@ -8,7 +8,6 @@ import (
 	"github.com/dwwescalelol/awf-cli/internal/manifest"
 	"github.com/dwwescalelol/awf-cli/internal/ref"
 	"github.com/dwwescalelol/awf-cli/internal/store"
-	"github.com/dwwescalelol/awf-cli/internal/version"
 )
 
 var ErrUnresolvedRef = errors.New("unresolved $ref")
@@ -78,7 +77,5 @@ func resolve(raw, dir string, s *store.Store, read ReadFunc) (*manifest.Task, st
 	if err != nil {
 		return nil, path, err
 	}
-	t := f.Doc
-	t.OpenAWF = version.Version{}
-	return t, path, nil
+	return &f.Doc.Task, path, nil
 }

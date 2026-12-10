@@ -36,7 +36,7 @@ func Workflow(doc *manifest.Workflow) (string, error) {
 }
 
 // Task returns the sha of a task document.
-func Task(doc *manifest.Task) (string, error) {
+func Task(doc *manifest.TaskDocument) (string, error) {
 	return sumTask(Algorithm, doc)
 }
 
@@ -49,7 +49,7 @@ func CheckWorkflow(doc *manifest.Workflow) error {
 }
 
 // CheckTask reports whether a sealed task document's sha matches its content.
-func CheckTask(doc *manifest.Task) error {
+func CheckTask(doc *manifest.TaskDocument) error {
 	if doc.SHA == nil {
 		return nil
 	}
@@ -60,8 +60,7 @@ func CheckTask(doc *manifest.Task) error {
 // task document carrying the workflow's openawf. A bundled task's sha is its
 // hash with source removed.
 func CheckInline(openawf version.Version, t *manifest.Task) error {
-	standalone := *t
-	standalone.OpenAWF = openawf
+	standalone := manifest.TaskDocument{OpenAWF: openawf, Task: *t}
 	err := CheckTask(&standalone)
 	if err != nil && standalone.Source != "" {
 		standalone.Source = ""
@@ -80,7 +79,7 @@ func sumWorkflow(name string, doc *manifest.Workflow) (string, error) {
 	return sum(name, data, workflowForm)
 }
 
-func sumTask(name string, doc *manifest.Task) (string, error) {
+func sumTask(name string, doc *manifest.TaskDocument) (string, error) {
 	data, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", err

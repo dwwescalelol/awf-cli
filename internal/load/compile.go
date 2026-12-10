@@ -22,6 +22,7 @@ var (
 	ErrNoOutcomes   = errors.New("task emits no outcomes")
 	ErrNotAnOutcome = errors.New("not an outcome")
 	ErrNoEdge       = errors.New("no edge")
+	ErrMisfit       = errors.New("does not fit the input of")
 )
 
 // compile lowers a document into the machine it describes, binding every name
@@ -160,7 +161,7 @@ func edges(name string, node manifest.Transition, states map[string]*awf.State, 
 			return nil, []error{onKey(path, fmt.Errorf("%s: %w on %q", path, ErrMustBranch, outcomes))}
 		}
 		e, errs := edge(path, nil, *node.Edge, states)
-		return []awf.Edge{e}, errs
+		return []awf.Edge{e}, append(errs, fits(path, states[name].Task.Output, e.To)...)
 	}
 
 	if len(outcomes) == 0 {
@@ -178,6 +179,7 @@ func edges(name string, node manifest.Transition, states map[string]*awf.State, 
 		}
 		e, err := edge(path+"/"+on, &declared[i], node.Branch[on], states)
 		out, errs = append(out, e), append(errs, err...)
+		errs = append(errs, fits(path+"/"+on, declared[i].Schema, e.To)...)
 	}
 	for _, o := range declared {
 		if _, ok := node.Branch[o.Name]; !ok {
@@ -211,6 +213,47 @@ func edge(path string, on *awf.Outcome, doc manifest.Edge, states map[string]*aw
 		session = awf.Fresh
 	}
 	return awf.Edge{On: on, To: to, Retries: doc.Retries, Session: session}, nil
+}
+
+// fits checks that result, the schema of what a transition passes on, fits
+// the input of the task it leads to (spec section 4.5). result requires every
+// property the input requires, and where both give such a property a type,
+// the types are equal.
+func fits(path string, result map[string]any, to *awf.State) []error {
+	if to == nil || to.Task == nil {
+		return nil
+	}
+	input := to.Task.Input
+	given := required(result)
+	var errs []error
+	for _, name := range required(input) {
+		if !slices.Contains(given, name) {
+			errs = append(errs, onValue(path, fmt.Errorf("%s: result does not require %q: %w %q", path, name, ErrMisfit, to.Task.Name)))
+			continue
+		}
+		want, got := propertyType(input, name), propertyType(result, name)
+		if want != nil && got != nil && fmt.Sprint(want) != fmt.Sprint(got) {
+			errs = append(errs, onValue(path, fmt.Errorf("%s: %q is %v, want %v: %w %q", path, name, got, want, ErrMisfit, to.Task.Name)))
+		}
+	}
+	return errs
+}
+
+func required(schema map[string]any) []string {
+	list, _ := schema["required"].([]any)
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		if name, ok := v.(string); ok {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func propertyType(schema map[string]any, name string) any {
+	properties, _ := schema["properties"].(map[string]any)
+	property, _ := properties[name].(map[string]any)
+	return property["type"]
 }
 
 // grant binds one entry of a task's uses: a server name, or a qualified tool

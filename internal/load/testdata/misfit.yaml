@@ -1,0 +1,116 @@
+openawf: 0.1.0
+name: type-mismatch
+summary: Triage an issue whose results do not fit the input of the tasks they lead to.
+model: anthropic/claude-sonnet-5
+sha: null
+
+start: intake
+orchestration:
+  intake: classify
+  classify:
+    bug: fix
+    question: answer
+    noise: close
+  fix: close
+  answer: close
+  close: null
+
+tasks:
+  intake:
+    summary: Read the issue.
+    input:
+      type: object
+      properties:
+        url: { type: string }
+      required: [url]
+    output:
+      type: object
+      properties:
+        title: { type: string }
+        text: { type: string }
+      required: [title, text]
+    body: |
+      # Intake
+
+      Read the issue at {{url}}. Return its title and text.
+
+  classify:
+    summary: Decide what kind of issue it is.
+    input:
+      type: object
+      properties:
+        title: { type: string }
+        text: { type: string }
+        labels: { type: array, items: { type: string } }
+      required: [title, text, labels]
+    output:
+      outcomes:
+        bug:
+          type: object
+          properties:
+            issue: { type: string }
+            severity: { type: integer }
+          required: [issue, severity]
+        question:
+          type: object
+          properties:
+            question: { type: string }
+          required: [question]
+        noise:
+          type: object
+          properties:
+            reason: { type: string }
+          required: [reason]
+    body: |
+      # Classify
+
+      Read {{title}}. Emit `bug` with the issue and a severity from 1 to 5,
+      `question` with the question asked, or `noise` with the reason.
+
+  fix:
+    summary: Fix the bug.
+    input:
+      type: object
+      properties:
+        issue: { type: string }
+        severity: { type: string }
+      required: [issue, severity]
+    output:
+      type: object
+      properties:
+        reason: { type: string }
+      required: [reason]
+    body: |
+      # Fix
+
+      Fix {{issue}} at severity {{severity}}. Return a one-line reason to close.
+
+  answer:
+    summary: Answer the question.
+    input:
+      type: object
+      properties:
+        question: { type: string }
+        asker: { type: string }
+      required: [question, asker]
+    output:
+      type: object
+      properties:
+        reason: { type: string }
+      required: [reason]
+    body: |
+      # Answer
+
+      Answer {{question}} for {{asker}}. Return a one-line reason to close.
+
+  close:
+    summary: Close the issue.
+    input:
+      type: object
+      properties:
+        reason: { type: string }
+      required: [reason]
+    body: |
+      # Close
+
+      Close the issue with the comment {{reason}}.

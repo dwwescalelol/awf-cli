@@ -37,6 +37,7 @@ func TestWorkflowErrors(t *testing.T) {
 		{file: "trapped.yaml", want: []error{awf.ErrNoTerminal}},
 		{file: "noedge.yaml", want: []error{ErrNoEdge}},
 		{file: "nooutcomes.yaml", want: []error{ErrNoOutcomes}},
+		{file: "misfit.yaml", want: []error{ErrMisfit, ErrMisfit, ErrMisfit}},
 		{file: "outcomeproperty.yaml", want: []error{schema.ErrOutcomeProperty}},
 	}
 	for _, tt := range tests {

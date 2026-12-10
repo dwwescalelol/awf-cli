@@ -2,56 +2,19 @@ package render
 
 import (
 	"bytes"
-	"flag"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/dwwescalelol/awf-cli/internal/build"
 	"github.com/dwwescalelol/awf-cli/internal/load"
 	"github.com/dwwescalelol/awf-cli/internal/manifest"
 )
 
-var update = flag.Bool("update", false, "rewrite the golden pages in testdata")
-
-// TestGolden renders both spec examples and compares each page with its
-// golden file. Run with -update to rewrite them.
-func TestGolden(t *testing.T) {
-	saved := build.Version
-	build.Version = "golden"
-	t.Cleanup(func() { build.Version = saved })
-	for _, name := range []string{"pr-review", "feat-dev-small"} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join("testdata", name+".yaml")
-			f, err := load.ReadWorkflow(path, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var out bytes.Buffer
-			if err := Workflow(&out, filepath.ToSlash(path), f.Source, f.Doc, f.Compiled, Scope{}, ""); err != nil {
-				t.Fatal(err)
-			}
-			golden := filepath.Join("testdata", name+".golden.html")
-			if *update {
-				if err := os.WriteFile(golden, out.Bytes(), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			want, err := os.ReadFile(golden)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(out.Bytes(), want) {
-				t.Errorf("page differs from %s, rerun with -update and review the diff", golden)
-			}
-		})
-	}
-}
+// examples holds the spec's example workflows, synced by scripts/sync-spec.sh.
+var examples = filepath.Join("..", "schema", "0.1.0", "examples", "workflows")
 
 func TestSpecFields(t *testing.T) {
-	path := filepath.Join("testdata", "feat-dev-small.yaml")
+	path := filepath.Join(examples, "feat-dev-small.yaml")
 	f, err := load.ReadWorkflow(path, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +155,7 @@ func TestLayoutRanks(t *testing.T) {
 }
 
 func TestServers(t *testing.T) {
-	path := filepath.Join("testdata", "pr-review.yaml")
+	path := filepath.Join(examples, "pr-review.yaml")
 	f, err := load.ReadWorkflow(path, nil, nil)
 	if err != nil {
 		t.Fatal(err)

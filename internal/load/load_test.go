@@ -173,8 +173,11 @@ func TestMCPServers(t *testing.T) {
 	}
 }
 
+// examples holds the spec's example workflows, synced by scripts/sync-spec.sh.
+var examples = filepath.Join("..", "schema", "0.1.0", "examples", "workflows")
+
 func TestPRReviewExample(t *testing.T) {
-	f, err := ReadWorkflow(filepath.Join("testdata", "pr-review.yaml"), nil, nil)
+	f, err := ReadWorkflow(filepath.Join(examples, "pr-review.yaml"), nil, nil)
 	if err != nil {
 		t.Fatalf("ReadWorkflow: %v", err)
 	}

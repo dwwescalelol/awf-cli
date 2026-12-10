@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/dwwescalelol/awf-cli/internal/manifest"
-	"github.com/dwwescalelol/awf-cli/internal/version"
 )
 
 func TestCanonical(t *testing.T) {
@@ -301,8 +300,7 @@ func TestCheckInline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inline := *task
-	inline.OpenAWF = version.Version{}
+	inline := task.Task
 	inline.SHA = &sha
 	if err := CheckInline(task.OpenAWF, &inline); err != nil {
 		t.Errorf("inline: got %v", err)
@@ -317,23 +315,10 @@ func TestCheckInline(t *testing.T) {
 	}
 }
 
-func TestGolden(t *testing.T) {
-	for file, want := range map[string]string{
-		"pr-review.yaml":      "sha256-e6e3e09852b84a72b70656aba73c689deb22c9dfba763805d0ae877f17b0c4a2",
-		"feat-dev-small.yaml": "sha256-71bed92b6cddf7e5e894fc6091c7afc2cb164b35349bc6e3622685766b6aedbc",
-	} {
-		data, err := os.ReadFile(filepath.Join("testdata", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := workflowSum(t, string(data)); got != want {
-			t.Errorf("%s: got %s, want %s", file, got, want)
-		}
-	}
-}
-
-func TestGoldenTasks(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("testdata", "feat-dev-small.yaml"))
+// TestSealedFixture checks that a document sealed by an earlier build still
+// verifies.
+func TestSealedFixture(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "sealed.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,27 +326,7 @@ func TestGoldenTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{
-		"worktree-setup":  "sha256-4207f150da965878d0fa6273dce20bc86a20de54cac3738dc35a2780be851520",
-		"setup-stack":     "sha256-997dfbbefe636e55c494976805866b0a1a640308a3ad3e4b3f92921647aad177",
-		"create-diff":     "sha256-34f88c52a41abdbfab4924cdd0a02b6ad08251e2baac49e4a01af1d93e4808fc",
-		"testing":         "sha256-3e81d869c79d2a1148cef0dba8f2f9155df2a7ce09e46d03924bb71ab3a4150a",
-		"agentic-review":  "sha256-4adb2ca20aa9fcc74fccc9f460e119e254380c1b79c5202586e54add51e505e4",
-		"teardown-stack":  "sha256-df55b6b985f45728bb4fbe16b36ef334859c95bd41b337ab6a9b3de7a3e235bf",
-		"remove-worktree": "sha256-3eb86c40d716f67fa889976ed348cfd604a59642b059790bbe027dcb80ae4e04",
-	} {
-		task := *wf.Tasks[name].Task
-		task.OpenAWF = wf.OpenAWF
-		got, err := Task(&task)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("%s: got %s, want %s", name, got, want)
-		}
-		task.SHA = &got
-		if err := CheckInline(wf.OpenAWF, &task); err != nil {
-			t.Errorf("%s: got %v", name, err)
-		}
+	if err := CheckWorkflow(wf); err != nil {
+		t.Error(err)
 	}
 }

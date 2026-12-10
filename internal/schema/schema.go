@@ -6,7 +6,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -28,8 +27,8 @@ var (
 // named maps the location of a schema whose "not" encodes an error of spec
 // section 7.1 to that error.
 var named = map[string]error{
-	"#/$defs/task": ErrOutcomesAndOutput,
-	"#/$defs/task/properties/outcomes/additionalProperties": ErrOutcomeProperty,
+	"task.json#/$defs/task": ErrOutcomesAndOutput,
+	"task.json#/$defs/task/properties/outcomes/additionalProperties": ErrOutcomeProperty,
 }
 
 type Violation struct {
@@ -45,40 +44,41 @@ const Spec = "0.1.0"
 
 var SpecVersion = version.MustParse(Spec)
 
-//go:embed schemas/*.json
+// schemas holds <version>/schemas/workflow.json and task.json for each spec
+// version.
+//
+//go:embed */schemas
 var schemas embed.FS
 
+// Validate checks a workflow document against workflow.json.
 func Validate(data []byte) (any, []error) {
 	doc, err := decode(data)
 	if err != nil {
 		return nil, []error{err}
 	}
-	return doc, check(doc, doc, "")
+	return doc, check(doc, "workflow.json")
 }
 
+// ValidateTask checks a task document against task.json.
 func ValidateTask(data []byte) []error {
 	doc, err := decode(data)
 	if err != nil {
 		return []error{err}
 	}
-	fields, ok := doc.(map[string]any)
-	if !ok {
+	if _, ok := doc.(map[string]any); !ok {
 		return []error{fmt.Errorf("task %T: %w", doc, ErrNotADocument)}
 	}
-	// A task document declares openawf. The task it holds does not.
-	task := maps.Clone(fields)
-	delete(task, "openawf")
-	return check(doc, task, "#/$defs/task")
+	return check(doc, "task.json")
 }
 
-// check validates doc against the schema at pointer. The spec version comes
-// from declared.
-func check(declared, doc any, pointer string) []error {
-	version, err := versionOf(declared)
+// check validates doc against the named schema of the spec version doc
+// declares.
+func check(doc any, name string) []error {
+	version, err := versionOf(doc)
 	if err != nil {
 		return []error{err}
 	}
-	sch, err := load(version, pointer)
+	sch, err := load(version, name)
 	if err != nil {
 		return []error{err}
 	}
@@ -104,6 +104,7 @@ func violations(e *jsonschema.ValidationError, doc any) []error {
 			causes = []*jsonschema.ValidationError{closest(causes)}
 		}
 	}
+	causes = evaluated(causes)
 	if len(causes) == 0 {
 		return leaf(e)
 	}
@@ -114,12 +115,31 @@ func violations(e *jsonschema.ValidationError, doc any) []error {
 	return out
 }
 
+// evaluated drops the unevaluatedProperties errors from causes when another
+// cause failed. A failed subschema evaluates no properties, so every property
+// would otherwise also be reported as unknown.
+func evaluated(causes []*jsonschema.ValidationError) []*jsonschema.ValidationError {
+	unevaluated := func(e *jsonschema.ValidationError) bool {
+		return strings.HasSuffix(e.SchemaURL, "/unevaluatedProperties")
+	}
+	if !slices.ContainsFunc(causes, func(e *jsonschema.ValidationError) bool { return !unevaluated(e) }) {
+		return causes
+	}
+	return slices.DeleteFunc(slices.Clone(causes), unevaluated)
+}
+
 func leaf(e *jsonschema.ValidationError) []error {
 	if _, ok := e.ErrorKind.(*kind.Not); ok {
-		_, at, _ := strings.Cut(e.SchemaURL, "#")
-		if err, ok := named["#"+at]; ok {
+		at := e.SchemaURL[strings.LastIndex(e.SchemaURL, "/schemas/")+len("/schemas/"):]
+		_, at, _ = strings.Cut(at, "/")
+		if err, ok := named[at]; ok {
 			return []error{located(e.InstanceLocation, err)}
 		}
+	}
+	// unevaluatedProperties rejects one unknown key at the key's own location.
+	if _, ok := e.ErrorKind.(*kind.FalseSchema); ok && strings.HasSuffix(e.SchemaURL, "/unevaluatedProperties") && len(e.InstanceLocation) > 0 {
+		name := e.InstanceLocation[len(e.InstanceLocation)-1]
+		return []error{violation(e.InstanceLocation, &kind.AdditionalProperties{Properties: []string{name}})}
 	}
 	extra, ok := e.ErrorKind.(*kind.AdditionalProperties)
 	if !ok {
@@ -188,22 +208,28 @@ func versionOf(doc any) (string, error) {
 	return version, nil
 }
 
-func load(version, pointer string) (*jsonschema.Schema, error) {
-	name := "schemas/" + version + ".json"
-	file, err := schemas.Open(name)
+// load compiles the named schema of a spec version. The version's other
+// schemas are added so their cross references resolve.
+func load(version, name string) (*jsonschema.Schema, error) {
+	dir := version + "/schemas"
+	entries, err := schemas.ReadDir(dir)
 	if err != nil {
 		return nil, &Violation{Path: []string{"openawf"}, Err: fmt.Errorf("openawf %s: %w", version, ErrNotSupported)}
 	}
-	defer file.Close()
-	doc, err := jsonschema.UnmarshalJSON(file)
-	if err != nil {
-		return nil, err
-	}
-	id := "https://openawf.org/schemas/" + version + "/schema.yaml"
-
+	base := "https://openawf.org/schemas/" + version + "/"
 	c := jsonschema.NewCompiler()
-	if err := c.AddResource(id, doc); err != nil {
-		return nil, err
+	for _, e := range entries {
+		data, err := schemas.ReadFile(dir + "/" + e.Name())
+		if err != nil {
+			return nil, err
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		if err := c.AddResource(base+e.Name(), doc); err != nil {
+			return nil, err
+		}
 	}
-	return c.Compile(id + pointer)
+	return c.Compile(base + name)
 }

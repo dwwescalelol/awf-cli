@@ -1,0 +1,34 @@
+openawf: 0.1.0
+name: artifacts
+start: commit
+orchestration:
+  commit: review
+  review: null
+tasks:
+  commit:
+    uses: [git]
+    artifacts:
+      commit: true
+    body: Commit the change.
+  review:
+    uses: [gh/create_review]
+    artifacts:
+      review: Put the tag first.
+    body: Review the change.
+mcp:
+  git:
+    type: http
+    url: https://example.com/git
+  gh:
+    type: http
+    url: https://example.com/gh
+    allow: [create_review, create_pr]
+    artifacts:
+      create_review:
+        review: true
+      create_pr:
+        pr: End the description with the tag.
+artifacts:
+  commit: End the message with the tag.
+  review: End the review with the tag.
+  ticket: End the ticket with the tag.

@@ -15,6 +15,7 @@ var workflowMembers = map[string]member{
 	"orchestration": orchestration,
 	"tasks":         tasks,
 	"mcp":           mapOf(object(serverMembers)),
+	"artifacts":     asWritten,
 }
 
 var taskMembers = map[string]member{

@@ -3,6 +3,7 @@ package load
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +40,7 @@ func TestWorkflowErrors(t *testing.T) {
 		{file: "nooutcomes.yaml", want: []error{ErrNoOutcomes}},
 		{file: "misfit.yaml", want: []error{ErrMisfit, ErrMisfit, ErrMisfit}},
 		{file: "outcomeproperty.yaml", want: []error{schema.ErrOutcomeProperty}},
+		{file: "badartifacts.yaml", want: []error{ErrNoArtifact, ErrDenied}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
@@ -50,6 +52,27 @@ func TestWorkflowErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestArtifacts(t *testing.T) {
+	f, err := ReadWorkflow(filepath.Join("testdata", "artifacts.yaml"), nil, nil)
+	if err != nil {
+		t.Fatalf("ReadWorkflow: %v", err)
+	}
+	got := make(map[string][]awf.Artifact)
+	for _, s := range f.Compiled.States {
+		got[s.Task.Name] = s.Task.Artifacts
+	}
+	want := map[string][]awf.Artifact{
+		"commit": {{Name: "commit", Placement: "End the message with the tag."}},
+		"review": {{Name: "review", Placement: "Put the tag first."}},
+	}
+	for name, w := range want {
+		if !slices.Equal(got[name], w) {
+			t.Errorf("%s: got %+v, want %+v", name, got[name], w)
+		}
+	}
+	check(t, f.Warnings, []located{{file: "artifacts.yaml", line: 34, col: 3, want: awf.ErrUnused}})
 }
 
 func TestWorkflowSchema(t *testing.T) {

@@ -23,13 +23,15 @@ var (
 	ErrNotAnOutcome = errors.New("not an outcome")
 	ErrNoEdge       = errors.New("no edge")
 	ErrMisfit       = errors.New("does not fit the input of")
+	ErrNoArtifact   = errors.New("not declared in the workflow's artifacts")
 )
 
 // compile lowers a document into the machine it describes, binding every name
 // to what it names. It reports every unbound name at once, and yields a
 // machine only when all of them bind.
 func compile(doc *manifest.Workflow) (*awf.Workflow, []error) {
-	servers, errs := servers(doc.MCP)
+	declared := declarations(doc.Artifacts)
+	servers, errs := servers(doc.MCP, declared)
 	states, e := states(doc, servers)
 	errs = append(errs, e...)
 
@@ -63,6 +65,9 @@ func compile(doc *manifest.Workflow) (*awf.Workflow, []error) {
 		States:  ordered(states),
 		Servers: ordered(servers),
 	}
+	for _, kv := range doc.Artifacts {
+		w.Artifacts = append(w.Artifacts, awf.Artifact{Name: kv.Key, Placement: kv.Value})
+	}
 	for _, err := range w.Check() {
 		if _, ok := err.(*awf.StateError); !ok {
 			err = onKey("orchestration", err)
@@ -86,7 +91,7 @@ func states(doc *manifest.Workflow, servers map[string]*awf.MCPServer) (map[stri
 			out[name] = &awf.State{Task: &awf.Task{Name: name}}
 			continue
 		}
-		t, e := task(name, entry.Task, doc, servers)
+		t, e := task(name, entry.Task, doc, servers, declarations(doc.Artifacts))
 		out[name], errs = &awf.State{Task: t}, append(errs, e...)
 	}
 	return out, errs
@@ -94,7 +99,7 @@ func states(doc *manifest.Workflow, servers map[string]*awf.MCPServer) (map[stri
 
 // task lowers one task. It inherits the workflow's model and effort when it
 // sets neither of its own.
-func task(name string, doc *manifest.Task, wf *manifest.Workflow, servers map[string]*awf.MCPServer) (*awf.Task, []error) {
+func task(name string, doc *manifest.Task, wf *manifest.Workflow, servers map[string]*awf.MCPServer, declared map[string]string) (*awf.Task, []error) {
 	model, effort := wf.Model, wf.Effort
 	if len(doc.Model) > 0 {
 		model = doc.Model
@@ -116,6 +121,9 @@ func task(name string, doc *manifest.Task, wf *manifest.Workflow, servers map[st
 
 	errs = append(errs, params("tasks/"+name+"/", doc, inYAML("tasks/"+name+"/"))...)
 
+	own, e := artifactUses("tasks/"+name+"/artifacts", doc.Artifacts, "", declared)
+	errs = append(errs, e...)
+
 	outcomes := make([]awf.Outcome, 0, len(doc.Output.Outcomes))
 	for _, outcome := range doc.Output.Outcomes {
 		outcomes = append(outcomes, awf.Outcome{Name: outcome.Name, Schema: outcome.Schema})
@@ -133,25 +141,48 @@ func task(name string, doc *manifest.Task, wf *manifest.Workflow, servers map[st
 		Output:    doc.Output.Schema,
 		Outcomes:  outcomes,
 		Uses:      uses,
-		Artifacts: artifacts(doc.Artifacts, uses),
+		Artifacts: artifacts(own, uses),
 		System:    string(doc.System),
 		Body:      string(doc.Body),
 	}, errs
 }
 
-// artifacts lists a task's own artifacts, then those of each server its uses
-// names, skipping a name the task or an earlier server already declares.
-func artifacts(own manifest.StringMap, uses []awf.Use) []awf.Artifact {
-	out := make([]awf.Artifact, 0, len(own))
-	declared := func(name string) bool {
-		return slices.ContainsFunc(out, func(a awf.Artifact) bool { return a.Name == name })
+func declarations(m manifest.StringMap) map[string]string {
+	out := make(map[string]string, len(m))
+	for _, kv := range m {
+		out[kv.Key] = kv.Value
 	}
-	for _, kv := range own {
-		out = append(out, awf.Artifact{Name: kv.Key, Placement: kv.Value})
+	return out
+}
+
+func artifactUses(path string, uses manifest.ArtifactUses, tool string, declared map[string]string) ([]awf.Artifact, []error) {
+	out := make([]awf.Artifact, 0, len(uses))
+	var errs []error
+	for _, u := range uses {
+		placement := u.Placement
+		if u.Workflow {
+			var ok bool
+			if placement, ok = declared[u.Name]; !ok {
+				errs = append(errs, onKey(path+"/"+u.Name, fmt.Errorf("%s/%s: %w", path, u.Name, ErrNoArtifact)))
+				continue
+			}
+		}
+		out = append(out, awf.Artifact{Name: u.Name, Placement: placement, Tool: tool})
+	}
+	return out, errs
+}
+
+func artifacts(own []awf.Artifact, uses []awf.Use) []awf.Artifact {
+	out := own
+	given := func(name string) bool {
+		return slices.ContainsFunc(out, func(a awf.Artifact) bool { return a.Name == name })
 	}
 	for _, use := range uses {
 		for _, a := range use.Server.Artifacts {
-			if !declared(a.Name) {
+			if use.Tool != "" && a.Tool != use.String() {
+				continue
+			}
+			if !given(a.Name) {
 				out = append(out, a)
 			}
 		}
@@ -159,10 +190,6 @@ func artifacts(own manifest.StringMap, uses []awf.Use) []awf.Artifact {
 	return out
 }
 
-// edges binds a transition to the states it leaves for. A task that emits
-// outcomes branches on all of them; one that emits none ends the flow or takes
-// a single edge. An unresolved task's outcomes are unknown, so only its targets
-// bind.
 func edges(name string, node manifest.Transition, states map[string]*awf.State, unresolved bool) ([]awf.Edge, []error) {
 	path := "orchestration/" + name
 	outcomes := names(states[name].Task.Outcomes)
@@ -299,7 +326,7 @@ func grant(entry string, servers map[string]*awf.MCPServer) (awf.Use, error) {
 
 // servers lowers the declared servers. It reports each malformed placeholder
 // in their args, env and headers.
-func servers(docs map[string]manifest.MCPServer) (map[string]*awf.MCPServer, []error) {
+func servers(docs map[string]manifest.MCPServer, declared map[string]string) (map[string]*awf.MCPServer, []error) {
 	out := make(map[string]*awf.MCPServer, len(docs))
 	var errs []error
 	for _, name := range sorted(docs) {
@@ -310,7 +337,21 @@ func servers(docs map[string]manifest.MCPServer) (map[string]*awf.MCPServer, []e
 				errs = append(errs, onValue(path, fmt.Errorf("%s: %w", path, err)))
 			}
 		}
-		out[name] = server(name, doc)
+		srv := server(name, doc)
+		for _, ta := range doc.Artifacts {
+			path := "mcp/" + name + "/artifacts/" + ta.Tool
+			switch {
+			case slices.Contains(srv.Deny, ta.Tool):
+				errs = append(errs, onKey(path, fmt.Errorf("%s: %w", path, ErrDenied)))
+				continue
+			case !srv.Permits(ta.Tool):
+				errs = append(errs, onKey(path, fmt.Errorf("%s: %w", path, ErrNotAllowed)))
+				continue
+			}
+			made, e := artifactUses(path, ta.Artifacts, name+"/"+ta.Tool, declared)
+			srv.Artifacts, errs = append(srv.Artifacts, made...), append(errs, e...)
+		}
+		out[name] = srv
 	}
 	return out, errs
 }
@@ -331,9 +372,6 @@ func server(name string, doc manifest.MCPServer) *awf.MCPServer {
 		Allow:     allow,
 		Deny:      doc.Deny,
 		Timeout:   doc.Timeout,
-	}
-	for _, kv := range doc.Artifacts {
-		s.Artifacts = append(s.Artifacts, awf.Artifact{Name: kv.Key, Placement: kv.Value, Server: s})
 	}
 	if p := doc.Package; p != nil {
 		s.Package = &awf.Package{RegistryType: p.RegistryType, Identifier: p.Identifier, Version: p.Version, FileSHA256: p.FileSHA256}

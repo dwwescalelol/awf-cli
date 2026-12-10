@@ -7,14 +7,15 @@ import (
 )
 
 type Workflow struct {
-	Name    string
-	Summary string
-	Model   []string
-	Effort  string
-	Version version.Version
-	Start   *State
-	States  []*State
-	Servers []*MCPServer
+	Name      string
+	Summary   string
+	Model     []string
+	Effort    string
+	Version   version.Version
+	Start     *State
+	States    []*State
+	Servers   []*MCPServer
+	Artifacts []Artifact
 }
 
 type State struct {
@@ -34,19 +35,17 @@ type Edge struct {
 }
 
 type Task struct {
-	Name     string
-	Version  version.Version
-	Summary  string
-	Model    []string
-	Effort   string
-	MaxTurns int
-	Timeout  int
-	Input    map[string]any
-	Output   map[string]any
-	Outcomes []Outcome
-	Uses     []Use
-	// Artifacts are the task's own artifacts, then those of the servers its
-	// uses names that the task does not declare itself.
+	Name      string
+	Version   version.Version
+	Summary   string
+	Model     []string
+	Effort    string
+	MaxTurns  int
+	Timeout   int
+	Input     map[string]any
+	Output    map[string]any
+	Outcomes  []Outcome
+	Uses      []Use
 	Artifacts []Artifact
 	System    string
 	Body      string
@@ -68,12 +67,10 @@ type MCPServer struct {
 	Artifacts []Artifact
 }
 
-// Artifact is external state a task creates, and where its tag goes. Server
-// is the server that declares it, or nil for the task's own.
 type Artifact struct {
 	Name      string
 	Placement string
-	Server    *MCPServer
+	Tool      string
 }
 
 // Permits reports whether the server lets a task call the tool: allow lists

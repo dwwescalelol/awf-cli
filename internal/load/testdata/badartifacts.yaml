@@ -1,0 +1,18 @@
+openawf: 0.1.0
+name: badartifacts
+start: a
+orchestration:
+  a: null
+tasks:
+  a:
+    artifacts:
+      ghost: true
+    body: Do it.
+mcp:
+  gh:
+    type: http
+    url: https://example.com/gh
+    deny: [delete_repo]
+    artifacts:
+      delete_repo:
+        repo: Nowhere.

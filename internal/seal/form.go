@@ -18,16 +18,18 @@ var workflowMembers = map[string]member{
 }
 
 var taskMembers = map[string]member{
-	"metadata": asWritten,
-	"input":    asWritten,
-	"output":   asWritten,
+	"metadata":  asWritten,
+	"input":     asWritten,
+	"output":    asWritten,
+	"artifacts": asWritten,
 }
 
 var serverMembers = map[string]member{
-	"env":     asWritten,
-	"headers": asWritten,
-	"package": object(nil),
-	"oauth":   object(nil),
+	"env":       asWritten,
+	"headers":   asWritten,
+	"artifacts": asWritten,
+	"package":   object(nil),
+	"oauth":     object(nil),
 }
 
 // workflowForm and taskForm turn a document into the form section 8.2 hashes,

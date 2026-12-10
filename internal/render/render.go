@@ -107,6 +107,7 @@ type TaskView struct {
 	About       About
 	Outcomes    []OutcomeView
 	Uses        []Use
+	Artifacts   []ArtifactView
 	Input       string
 	Output      string
 	System      template.HTML
@@ -121,6 +122,14 @@ type TaskView struct {
 type OutcomeView struct {
 	Name   string
 	Schema string
+}
+
+// ArtifactView is one artifact a task creates and where its tag goes. Server
+// names the server that declares it, or is empty for the task's own.
+type ArtifactView struct {
+	Name      string
+	Placement string
+	Server    string
 }
 
 type Edge struct {
@@ -142,9 +151,10 @@ type Server struct {
 	Type string
 	// Endpoint is the url of an http or sse server, or what starts a stdio
 	// server: its command or package, then its args.
-	Endpoint string
-	Tools    string
-	UsedBy   []string
+	Endpoint  string
+	Tools     string
+	Artifacts []string
+	UsedBy    []string
 }
 
 // Workflow writes the page for a compiled workflow. doc supplies the fields
@@ -200,6 +210,9 @@ func Workflow(out io.Writer, path string, source []byte, doc *manifest.Workflow,
 
 	for _, srv := range w.Servers {
 		s := Server{Name: srv.Name, Type: string(srv.Transport), Endpoint: endpoint(srv), Tools: tools(srv)}
+		for _, a := range srv.Artifacts {
+			s.Artifacts = append(s.Artifacts, a.Name)
+		}
 		for _, st := range w.States {
 			if slices.ContainsFunc(st.Task.Uses, func(u awf.Use) bool { return u.Server == srv }) {
 				s.UsedBy = append(s.UsedBy, st.Task.Name)
@@ -232,6 +245,9 @@ func Task(out io.Writer, path, name string, source []byte, doc *manifest.Task) e
 	}, doc)
 	if err != nil {
 		return err
+	}
+	for _, kv := range doc.Artifacts {
+		t.Artifacts = append(t.Artifacts, ArtifactView{Name: kv.Key, Placement: kv.Value})
 	}
 	for _, entry := range doc.Uses {
 		server, _, _ := strings.Cut(entry, "/")
@@ -345,6 +361,13 @@ func task(t *awf.Task, doc *manifest.Task) (TaskView, error) {
 	}
 	for _, u := range t.Uses {
 		out.Uses = append(out.Uses, Use{Label: u.String(), Server: u.Server.Name})
+	}
+	for _, a := range t.Artifacts {
+		v := ArtifactView{Name: a.Name, Placement: a.Placement}
+		if a.Server != nil {
+			v.Server = a.Server.Name
+		}
+		out.Artifacts = append(out.Artifacts, v)
 	}
 	return out, nil
 }

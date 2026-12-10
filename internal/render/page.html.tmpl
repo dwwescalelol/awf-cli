@@ -371,6 +371,7 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
               </dd>
               {{end}}
               {{with .Uses}}<dt>Tools</dt><dd class="chips">{{range .}}{{if $.Graph}}<a class="chip" href="#mcp-{{.Server}}">{{.Label}}</a>{{else}}<code class="chip">{{.Label}}</code>{{end}}{{end}}</dd>{{end}}
+              {{with .Artifacts}}<dt>Artifacts</dt><dd><ul class="next">{{range .}}<li><code>{{.Name}}</code><span class="arrow">→</span>{{.Placement}}{{with .Server}}<span class="policy">from {{if $.Graph}}<a href="#mcp-{{.}}">{{.}}</a>{{else}}{{.}}{{end}}</span>{{end}}</li>{{end}}</ul></dd>{{end}}
               {{with .About.License}}<dt>License</dt><dd>{{.}}</dd>{{end}}
               {{with .About.ExternalVersion}}<dt>External version</dt><dd><code>{{.}}</code></dd>{{end}}
               {{with .About.Authors}}<dt>Authors</dt><dd>{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</dd>{{end}}
@@ -397,10 +398,10 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
       <h2>MCP servers<span class="count">{{len .}}</span></h2>
       <div class="servers-wrap">
       <table class="servers">
-        <thead><tr><th>Name</th><th>Type</th><th>Endpoint</th><th>Tools</th><th>Used by</th></tr></thead>
+        <thead><tr><th>Name</th><th>Type</th><th>Endpoint</th><th>Tools</th><th>Artifacts</th><th>Used by</th></tr></thead>
         <tbody>
           {{range .}}
-          <tr id="mcp-{{.Name}}"><td>{{.Name}}</td><td>{{or .Type "unspecified"}}</td><td><code>{{.Endpoint}}</code></td><td>{{.Tools}}</td><td>{{range $i, $t := .UsedBy}}{{if $i}}, {{end}}<a href="#task-{{$t}}">{{$t}}</a>{{else}}<span style="color:var(--muted)">no task</span>{{end}}</td></tr>
+          <tr id="mcp-{{.Name}}"><td>{{.Name}}</td><td>{{or .Type "unspecified"}}</td><td><code>{{.Endpoint}}</code></td><td>{{.Tools}}</td><td>{{range $i, $a := .Artifacts}}{{if $i}}, {{end}}<code>{{$a}}</code>{{else}}<span style="color:var(--muted)">none</span>{{end}}</td><td>{{range $i, $t := .UsedBy}}{{if $i}}, {{end}}<a href="#task-{{$t}}">{{$t}}</a>{{else}}<span style="color:var(--muted)">no task</span>{{end}}</td></tr>
           {{end}}
         </tbody>
       </table>

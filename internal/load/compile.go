@@ -122,20 +122,41 @@ func task(name string, doc *manifest.Task, wf *manifest.Workflow, servers map[st
 	}
 
 	return &awf.Task{
-		Name:     name,
-		Version:  doc.Version,
-		Summary:  doc.Summary,
-		Model:    model,
-		Effort:   string(effort),
-		MaxTurns: doc.MaxTurns,
-		Timeout:  doc.Timeout,
-		Input:    doc.Input,
-		Output:   doc.Output.Schema,
-		Outcomes: outcomes,
-		Uses:     uses,
-		System:   string(doc.System),
-		Body:     string(doc.Body),
+		Name:      name,
+		Version:   doc.Version,
+		Summary:   doc.Summary,
+		Model:     model,
+		Effort:    string(effort),
+		MaxTurns:  doc.MaxTurns,
+		Timeout:   doc.Timeout,
+		Input:     doc.Input,
+		Output:    doc.Output.Schema,
+		Outcomes:  outcomes,
+		Uses:      uses,
+		Artifacts: artifacts(doc.Artifacts, uses),
+		System:    string(doc.System),
+		Body:      string(doc.Body),
 	}, errs
+}
+
+// artifacts lists a task's own artifacts, then those of each server its uses
+// names, skipping a name the task or an earlier server already declares.
+func artifacts(own manifest.StringMap, uses []awf.Use) []awf.Artifact {
+	out := make([]awf.Artifact, 0, len(own))
+	declared := func(name string) bool {
+		return slices.ContainsFunc(out, func(a awf.Artifact) bool { return a.Name == name })
+	}
+	for _, kv := range own {
+		out = append(out, awf.Artifact{Name: kv.Key, Placement: kv.Value})
+	}
+	for _, use := range uses {
+		for _, a := range use.Server.Artifacts {
+			if !declared(a.Name) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out
 }
 
 // edges binds a transition to the states it leaves for. A task that emits
@@ -310,6 +331,9 @@ func server(name string, doc manifest.MCPServer) *awf.MCPServer {
 		Allow:     allow,
 		Deny:      doc.Deny,
 		Timeout:   doc.Timeout,
+	}
+	for _, kv := range doc.Artifacts {
+		s.Artifacts = append(s.Artifacts, awf.Artifact{Name: kv.Key, Placement: kv.Value, Server: s})
 	}
 	if p := doc.Package; p != nil {
 		s.Package = &awf.Package{RegistryType: p.RegistryType, Identifier: p.Identifier, Version: p.Version, FileSHA256: p.FileSHA256}

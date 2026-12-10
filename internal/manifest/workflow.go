@@ -157,6 +157,7 @@ type Task struct {
 	License         string          `yaml:"license,omitempty"`
 	Input           map[string]any  `yaml:"input,omitempty"`
 	Output          Output          `yaml:"output,omitempty"`
+	Artifacts       StringMap       `yaml:"artifacts,omitempty"`
 	Model           Models          `yaml:"model,omitempty"`
 	Effort          Effort          `yaml:"effort,omitempty"`
 	MaxTurns        int             `yaml:"max-turns,omitempty"`
@@ -208,6 +209,7 @@ type MCPServer struct {
 	Allow      *MCPTools  `yaml:"allow,omitempty"`
 	Deny       []string   `yaml:"deny,omitempty"`
 	Timeout    int        `yaml:"timeout,omitempty"`
+	Artifacts  StringMap  `yaml:"artifacts,omitempty"`
 	Extensions Extensions `yaml:"-"`
 }
 

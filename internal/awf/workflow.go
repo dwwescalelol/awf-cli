@@ -45,8 +45,11 @@ type Task struct {
 	Output   map[string]any
 	Outcomes []Outcome
 	Uses     []Use
-	System   string
-	Body     string
+	// Artifacts are the task's own artifacts, then those of the servers its
+	// uses names that the task does not declare itself.
+	Artifacts []Artifact
+	System    string
+	Body      string
 }
 
 type MCPServer struct {
@@ -62,6 +65,15 @@ type MCPServer struct {
 	Allow     Tools
 	Deny      []string
 	Timeout   int
+	Artifacts []Artifact
+}
+
+// Artifact is external state a task creates, and where its tag goes. Server
+// is the server that declares it, or nil for the task's own.
+type Artifact struct {
+	Name      string
+	Placement string
+	Server    *MCPServer
 }
 
 // Permits reports whether the server lets a task call the tool: allow lists

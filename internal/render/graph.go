@@ -278,7 +278,7 @@ func draw(w *awf.Workflow, full bool) (template.HTML, error) {
 	lo, hi := leftEdge-float64(len(leftLanes))*laneGap, right+float64(len(rightLanes))*laneGap
 	grow := func(l, h float64) { lo, hi = min(lo, l), max(hi, h) }
 
-	g := graph{Name: w.Name, ID: "fsm"}
+	g := graph{Name: w.Name, ID: "fsm", Full: full}
 	if full {
 		g.ID = "full"
 	}
@@ -372,7 +372,7 @@ func draw(w *awf.Workflow, full bool) (template.HTML, error) {
 		}
 		t := n.state.Task
 		b := box{
-			Name: t.Name, Title: nodeTitle(n.state), Class: cls, Terminal: n.state.IsTerminal(),
+			Name: t.Name, Title: nodeTitle(n.state), Tip: nodeTip(n.state), Class: cls, Terminal: n.state.IsTerminal(),
 			X: n.x, Y: n.y, W: n.w, H: nodeH,
 			InnerX: n.x + 3.5, InnerY: n.y + 3.5, InnerW: n.w - 7, InnerH: nodeH - 7,
 			CX: n.cx() - float64(badges(t))*badgeW/2, TextY: n.midY() + 4.5,
@@ -400,6 +400,7 @@ func draw(w *awf.Workflow, full bool) (template.HTML, error) {
 type graph struct {
 	MinX, Width, Height float64
 	Name, ID            string
+	Full                bool
 	Res                 []resBox
 	Links               []edgePath
 	Entry               *entry
@@ -416,9 +417,9 @@ type edgePath struct {
 }
 
 type resBox struct {
-	Key, Label, Href, Class string
-	X, Y, W, H, TX, TY float64
-	D                  string
+	Key, Label, Href, Class, Tip string
+	X, Y, W, H, TX, TY           float64
+	D                            string
 }
 
 const (
@@ -431,6 +432,15 @@ type res struct {
 	key, label, href, class string
 	from                    []float64
 	box                     *resBox
+	placement               string
+	by, creates             []string
+}
+
+func addOnce(list []string, v string) []string {
+	if slices.Contains(list, v) {
+		return list
+	}
+	return append(list, v)
 }
 
 func (g *graph) resources(l *layered, hi float64) (float64, float64) {
@@ -457,12 +467,16 @@ func (g *graph) resources(l *layered, hi float64) (float64, float64) {
 		for _, u := range t.Uses {
 			tr := find(&tools, u.String(), u.String(), "#mcp-"+u.Server.Name, "tool")
 			tr.from = append(tr.from, n.midY())
+			tr.by = addOnce(tr.by, t.Name)
 			links = append(links, link{from: n, tool: tr})
 			for _, a := range u.Server.Artifacts {
 				if u.Tool != "" && a.Tool != u.String() {
 					continue
 				}
 				ar := find(&arts, a.Name, a.Name, "#art-"+a.Name, "artifact")
+				ar.placement = a.Placement
+				ar.by = addOnce(ar.by, tr.label)
+				tr.creates = addOnce(tr.creates, a.Name)
 				links = append(links, link{art: ar, viaTool: tr})
 			}
 		}
@@ -470,12 +484,20 @@ func (g *graph) resources(l *layered, hi float64) (float64, float64) {
 			if a.Tool == "" {
 				ar := find(&arts, a.Name, a.Name, "#art-"+a.Name, "artifact")
 				ar.from = append(ar.from, n.midY())
+				ar.placement = a.Placement
+				ar.by = addOnce(ar.by, t.Name)
 				links = append(links, link{from: n, art: ar})
 			}
 		}
 	}
-	right, bottom := hi, 0.0
-	column := func(list []*res, x float64) float64 {
+	direct := make(map[*res]bool)
+	for _, lk := range links {
+		if lk.from != nil && lk.art != nil {
+			direct[lk.art] = true
+		}
+	}
+	bottom := 0.0
+	stack := func(list []*res, avoid []*res) float64 {
 		w := 0.0
 		for _, r := range list {
 			w = max(w, float64(len(r.label))*labelChar+28)
@@ -484,48 +506,70 @@ func (g *graph) resources(l *layered, hi float64) (float64, float64) {
 		y := 0.0
 		for _, r := range list {
 			top := max(mean(r.from)-resH/2, y, pad)
-			r.box = &resBox{Key: r.key, Label: r.label, Href: r.href, Class: r.class, X: x, Y: top, W: w, H: resH, TX: x + 12, TY: top + resH/2 + 4}
+			if direct[r] {
+				for _, o := range avoid {
+					if top < o.box.Y+resH+resGap && top+resH+resGap > o.box.Y {
+						top = o.box.Y + resH + resGap
+					}
+				}
+			}
+			r.box = &resBox{Key: r.key, Label: r.label, Href: r.href, Class: r.class, Y: top, W: w, H: resH}
 			y = top + resH + resGap
 			bottom = max(bottom, top+resH)
 		}
 		return w
 	}
-	x := hi + colGap
-	if len(tools) > 0 {
-		x += column(tools, x) + colGap
-	}
+	toolW := stack(tools, nil)
 	for _, lk := range links {
 		if lk.viaTool != nil {
 			lk.art.from = append(lk.art.from, lk.viaTool.box.Y+resH/2)
 		}
 	}
-	if len(arts) > 0 {
-		x += column(arts, x)
-		for _, r := range arts {
+	artW := stack(arts, tools)
+
+	x := hi + colGap
+	place := func(list []*res, w float64) {
+		for _, r := range list {
 			b := r.box
-			b.D = fmt.Sprintf("M%.1f,%.1f H%.1f L%.1f,%.1f L%.1f,%.1f H%.1f Z", b.X, b.Y, b.X+b.W-10, b.X+b.W, b.Y+resH/2, b.X+b.W-10, b.Y+resH, b.X)
+			b.X, b.TX, b.TY = x, x+12, b.Y+resH/2+4
+			if r.class == "artifact" {
+				b.D = fmt.Sprintf("M%.1f,%.1f H%.1f L%.1f,%.1f L%.1f,%.1f H%.1f Z", b.X, b.Y, b.X+b.W-10, b.X+b.W, b.Y+resH/2, b.X+b.W-10, b.Y+resH, b.X)
+			}
 		}
-	} else {
-		x -= colGap
+		if len(list) > 0 {
+			x += w + colGap
+		}
 	}
-	right = max(right, x)
+	place(tools, toolW)
+	place(arts, artW)
+	right := max(hi, x-colGap)
+
 	curve := func(x1, y1, x2, y2 float64) string {
 		mid := (x1 + x2) / 2
-		return fmt.Sprintf("M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f", x1, y1, mid, y1, mid, y2, x2-1, y2)
+		return fmt.Sprintf("C%.1f,%.1f %.1f,%.1f %.1f,%.1f", mid, y1, mid, y2, x2-1, y2)
+	}
+	route := func(n *node, r *res) string {
+		ty, tx := r.box.Y+resH/2, r.box.X
+		if l.rightmost(n) {
+			return fmt.Sprintf("M%.1f,%.1f ", n.right(), n.midY()) + curve(n.right(), n.midY(), tx, ty)
+		}
+		rank := l.ranks[n.rank]
+		px, py := rank[len(rank)-1].right()+12, n.bottom()+gapY/4
+		ex := n.right() - 10
+		return fmt.Sprintf("M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f ", ex, n.bottom(), ex, py, ex+16, py, (ex+px)/2, py) +
+			fmt.Sprintf("L%.1f,%.1f ", px, py) + curve(px, py, tx, ty)
 	}
 	seen := make(map[string]bool)
 	for _, lk := range links {
 		var e edgePath
 		switch {
 		case lk.tool != nil:
-			b := lk.tool.box
-			e = edgePath{From: lk.from.state.Task.Name, To: lk.tool.key, Class: "calls", D: curve(lk.from.right(), lk.from.midY(), b.X, b.Y+resH/2)}
+			e = edgePath{From: lk.from.state.Task.Name, To: lk.tool.key, Class: "calls", D: route(lk.from, lk.tool)}
 		case lk.viaTool != nil:
 			t, a := lk.viaTool.box, lk.art.box
-			e = edgePath{From: lk.viaTool.key, To: lk.art.key, Class: "creates", D: curve(t.X+t.W, t.Y+resH/2, a.X, a.Y+resH/2)}
+			e = edgePath{From: lk.viaTool.key, To: lk.art.key, Class: "creates", D: fmt.Sprintf("M%.1f,%.1f ", t.X+t.W, t.Y+resH/2) + curve(t.X+t.W, t.Y+resH/2, a.X, a.Y+resH/2)}
 		default:
-			a := lk.art.box
-			e = edgePath{From: lk.from.state.Task.Name, To: lk.art.key, Class: "creates", D: curve(lk.from.right(), lk.from.midY(), a.X, a.Y+resH/2)}
+			e = edgePath{From: lk.from.state.Task.Name, To: lk.art.key, Class: "creates", D: route(lk.from, lk.art)}
 		}
 		if !seen[e.D] {
 			seen[e.D] = true
@@ -533,6 +577,16 @@ func (g *graph) resources(l *layered, hi float64) (float64, float64) {
 		}
 	}
 	for _, r := range append(tools, arts...) {
+		lines := []string{r.label}
+		if r.class == "artifact" {
+			lines = append(lines, r.placement, "Created by: "+strings.Join(r.by, ", "))
+		} else {
+			lines = append(lines, "", "Called by: "+strings.Join(r.by, ", "))
+			if len(r.creates) > 0 {
+				lines = append(lines, "Creates: "+strings.Join(r.creates, ", "))
+			}
+		}
+		r.box.Tip = strings.Join(lines, "\n")
 		g.Res = append(g.Res, *r.box)
 	}
 	return right, bottom
@@ -551,6 +605,7 @@ func mean(v []float64) float64 {
 
 type box struct {
 	Name, Title, Class     string
+	Tip                    string
 	Terminal               bool
 	Server, Artifact       *mark
 	X, Y, W                float64
@@ -578,6 +633,36 @@ func nodeTitle(s *awf.State) string {
 			names[i] = a.Name
 		}
 		lines = append(lines, "creates "+strings.Join(names, ", "))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func nodeTip(s *awf.State) string {
+	t := s.Task
+	lines := []string{t.Name, t.Summary}
+	if len(t.Uses) > 0 {
+		uses := make([]string, len(t.Uses))
+		for i, u := range t.Uses {
+			uses[i] = u.String()
+		}
+		lines = append(lines, "Calls: "+strings.Join(uses, ", "))
+	}
+	if len(t.Artifacts) > 0 {
+		names := make([]string, len(t.Artifacts))
+		for i, a := range t.Artifacts {
+			names[i] = a.Name
+		}
+		lines = append(lines, "Creates: "+strings.Join(names, ", "))
+	}
+	if len(s.Out) == 0 {
+		lines = append(lines, "Terminal")
+	}
+	for _, e := range s.Out {
+		next := "Next: " + e.To.Task.Name
+		if e.On != nil {
+			next = "On " + e.On.Name + ": " + e.To.Task.Name
+		}
+		lines = append(lines, next)
 	}
 	return strings.Join(lines, "\n")
 }

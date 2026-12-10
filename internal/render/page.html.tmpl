@@ -373,8 +373,24 @@ a.chip.tool { color: var(--type); }
 a.artifact-name { text-decoration: none; }
 a.artifact-name:hover { text-decoration: underline; }
 aside.graph { position: sticky; }
-aside.graph .expand { position: absolute; top: 6px; right: 10px; z-index: 1; }
-aside.graph .legend { padding-right: 70px; }
+aside.graph .graph-head { display: flex; align-items: flex-start; gap: 8px; }
+aside.graph .graph-head .legend { flex: 1; min-width: 0; }
+aside.graph .expand {
+  flex: none; margin: 2px 2px 0 0; display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
+  font: 500 12px var(--sans); color: var(--ink-2); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; cursor: pointer;
+}
+aside.graph .expand:hover { color: var(--accent); border-color: var(--accent); }
+aside.graph .expand path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.full .fsm .node, .full .fsm .res { cursor: default; }
+.tip {
+  position: fixed; z-index: 5; max-width: 340px; padding: 8px 11px; pointer-events: none;
+  background: var(--surface); color: var(--ink-2); border: 1px solid var(--rule); border-radius: 8px;
+  box-shadow: 0 12px 32px -12px rgba(15, 23, 42, .35); font-size: 12.5px; line-height: 1.45;
+}
+.tip[hidden] { display: none; }
+.tip strong { display: block; font: 600 13px var(--mono); color: var(--ink); }
+.tip .desc { display: block; margin-top: 2px; color: var(--ink-2); }
+.tip .meta { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
 dialog.full { width: calc(100vw - 32px); height: calc(100vh - 32px); max-width: none; max-height: none; padding: 0; border: 1px solid var(--rule); border-radius: 12px; background-color: var(--surface); color: var(--ink); background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 14px 14px; }
 dialog.full::backdrop { background: rgba(8, 11, 16, .62); }
 dialog.full[open] { display: flex; flex-direction: column; }
@@ -464,13 +480,15 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
 <div class="layout{{if not .Graph}} single{{end}}">
   {{if .Graph}}
   <aside class="graph" aria-label="Orchestration">
-    <button class="toggle expand" type="button" data-expand-graph>Expand</button>
+    <div class="graph-head">
     <div class="legend">
       <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>start</span>
       <span><svg width="16" height="12" aria-hidden="true"><rect x=".5" y=".5" width="15" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="3" y="3" width="10" height="6" rx="1.5" fill="none" stroke="currentColor"/></svg>terminal</span>
       {{if .Legend.Uses}}<span><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true" class="lg-server"><rect x="-5" y="-5.5" width="10" height="4.5" rx="1.2"/><rect x="-5" y="1" width="10" height="4.5" rx="1.2"/></svg>calls MCP</span>{{end}}
       {{if .Legend.Artifacts}}<span><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true" class="lg-artifact"><path d="M-5,-4 H1.5 L5.5,0 L1.5,4 H-5 Z"/></svg>creates artifact</span>{{end}}
       {{if .Legend.Resume}}<span><svg width="22" height="10" aria-hidden="true"><path d="M1,5 H21" stroke="currentColor" stroke-width="1.4" stroke-dasharray="5 3"/></svg>resumes session</span>{{end}}
+    </div>
+    <button class="expand" type="button" data-expand-graph aria-label="Expand graph"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5,1.5 H10.5 V4.5 M10.5,1.5 L7,5 M4.5,10.5 H1.5 V7.5 M1.5,10.5 L5,7"/></svg>Expand</button>
     </div>
     {{.Graph}}
   </aside>
@@ -485,6 +503,7 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
       <button class="toggle" type="button" data-close-full>Close</button>
     </div>
     <div class="full-body">{{.Full}}</div>
+    <div class="tip" data-tip-box hidden></div>
   </dialog>
   {{end}}
 
@@ -817,7 +836,24 @@ document.addEventListener('click', e => {
     full.querySelector('[data-close-full]').addEventListener('click', () => full.close());
     full.addEventListener('click', ev => {
       if (ev.target === full) full.close();
-      else if (ev.target.closest('a')) full.close();
+    });
+    const tip = full.querySelector('[data-tip-box]');
+    full.querySelectorAll('[data-tip]').forEach(el => {
+      el.addEventListener('mouseenter', () => {
+        const [title, desc, ...rest] = el.dataset.tip.split('\n');
+        tip.replaceChildren();
+        const add = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; tip.append(e); };
+        add('strong', '', title);
+        if (desc) add('span', 'desc', desc);
+        rest.filter(Boolean).forEach(line => add('span', 'meta', line));
+        tip.hidden = false;
+      });
+      el.addEventListener('mousemove', ev => {
+        const w = tip.offsetWidth, h = tip.offsetHeight;
+        tip.style.left = Math.min(ev.clientX + 14, innerWidth - w - 8) + 'px';
+        tip.style.top = Math.min(ev.clientY + 14, innerHeight - h - 8) + 'px';
+      });
+      el.addEventListener('mouseleave', () => { tip.hidden = true; });
     });
     const links = [...full.querySelectorAll('.link')];
     const items = [...full.querySelectorAll('.node[data-task], .res[data-key]')];

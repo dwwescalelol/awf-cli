@@ -102,12 +102,15 @@ type TaskView struct {
 	MaxTurns int
 	// Timeout is the attempt limit in milliseconds, written in its largest
 	// whole unit.
-	Timeout     string
-	SHA         string
-	About       About
-	Outcomes    []OutcomeView
-	Uses        []Use
-	Artifacts   []ArtifactView
+	Timeout   string
+	SHA       string
+	About     About
+	Outcomes  []OutcomeView
+	Uses      []Use
+	Artifacts []ArtifactView
+	// Tag is the tag a runner puts on the task's artifacts. A line whose
+	// value the runner supplies is Pending.
+	Tag         []TagLine
 	Input       string
 	Output      string
 	System      template.HTML
@@ -130,6 +133,32 @@ type ArtifactView struct {
 	Name      string
 	Placement string
 	Server    string
+}
+
+// TagLine is one trailer of a tag.
+type TagLine struct {
+	Key     string
+	Value   string
+	Pending bool
+}
+
+// tag is the tag of a task in a workflow. An empty version or sha is not known
+// until the workflow is sealed.
+func tag(workflow, version, sha, task string) []TagLine {
+	ref := TagLine{Key: "Awf-Workflow", Value: workflow + "@" + version}
+	if version == "" {
+		ref = TagLine{Key: "Awf-Workflow", Value: workflow + "@<version when sealed>", Pending: true}
+	}
+	digest := TagLine{Key: "Awf-Workflow-Sha", Value: sha}
+	if sha == "" {
+		digest = TagLine{Key: "Awf-Workflow-Sha", Value: "<sha when sealed>", Pending: true}
+	}
+	return []TagLine{
+		ref,
+		digest,
+		{Key: "Awf-Task", Value: task},
+		{Key: "Awf-Run", Value: "<run id from the runner>", Pending: true},
+	}
 }
 
 type Edge struct {
@@ -196,6 +225,9 @@ func Workflow(out io.Writer, path string, source []byte, doc *manifest.Workflow,
 			return err
 		}
 		t.Start = s == w.Start
+		if len(t.Artifacts) > 0 {
+			t.Tag = tag(w.Name, p.Version, p.SHA, t.Name)
+		}
 		t.Terminal = s.IsTerminal()
 		t.Unreachable = unreachable[s]
 		for _, e := range s.Out {
@@ -248,6 +280,9 @@ func Task(out io.Writer, path, name string, source []byte, doc *manifest.Task) e
 	}
 	for _, kv := range doc.Artifacts {
 		t.Artifacts = append(t.Artifacts, ArtifactView{Name: kv.Key, Placement: kv.Value})
+	}
+	if len(t.Artifacts) > 0 {
+		t.Tag = tag("<workflow>", "", "", name)
 	}
 	for _, entry := range doc.Uses {
 		server, _, _ := strings.Cut(entry, "/")

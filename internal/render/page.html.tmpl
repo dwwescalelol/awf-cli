@@ -238,6 +238,18 @@ ul.next li { font-family: var(--mono); font-size: 13px; }
 ul.next .on { display: inline-block; min-width: 5ch; font-weight: 600; }
 ul.next .arrow { color: var(--muted); margin: 0 6px; }
 ul.next .policy { color: var(--muted); font-family: var(--sans); font-size: 12.5px; margin-left: 8px; }
+.tag.artifact { color: var(--accent); background: transparent; border-color: var(--accent-soft); }
+.artifacts { margin: 0 0 18px; }
+.artifacts h3 { font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+.artifact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; align-items: start; }
+.artifact-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.artifact { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
+.artifact-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.artifact-name { font: 600 13px var(--mono); }
+.artifact .source { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.artifact .placement { margin: 4px 0 0; font-size: 13.5px; }
+.tag-preview .key { color: var(--muted); }
+.tag-preview .pending { color: var(--muted); font-style: italic; }
 .io { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0 0 18px; }
 .io h3, .prose-head { font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
 pre { margin: 0; padding: 10px 12px; background: var(--sunken); border: 1px solid var(--rule); border-radius: 8px; font-size: 12.5px; line-height: 1.5; overflow-x: auto; }
@@ -348,6 +360,7 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
             <span class="brief">{{.Summary}}</span>
             <span class="tags">
               {{if .Start}}<span class="tag start">start</span>{{end}}
+              {{with .Artifacts}}<span class="tag artifact">tags {{len .}} artifact{{if gt (len .) 1}}s{{end}}</span>{{end}}
               {{with .SHA}}<span class="tag sealed" title="{{.}}">sealed</span>{{end}}
               {{if .Unreachable}}<span class="tag warn">unreachable</span>{{end}}
             </span>
@@ -371,7 +384,6 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
               </dd>
               {{end}}
               {{with .Uses}}<dt>Tools</dt><dd class="chips">{{range .}}{{if $.Graph}}<a class="chip" href="#mcp-{{.Server}}">{{.Label}}</a>{{else}}<code class="chip">{{.Label}}</code>{{end}}{{end}}</dd>{{end}}
-              {{with .Artifacts}}<dt>Artifacts</dt><dd><ul class="next">{{range .}}<li><code>{{.Name}}</code><span class="arrow">→</span>{{.Placement}}{{with .Server}}<span class="policy">from {{if $.Graph}}<a href="#mcp-{{.}}">{{.}}</a>{{else}}{{.}}{{end}}</span>{{end}}</li>{{end}}</ul></dd>{{end}}
               {{with .About.License}}<dt>License</dt><dd>{{.}}</dd>{{end}}
               {{with .About.ExternalVersion}}<dt>External version</dt><dd><code>{{.}}</code></dd>{{end}}
               {{with .About.Authors}}<dt>Authors</dt><dd>{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</dd>{{end}}
@@ -382,6 +394,28 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
               {{with .Input}}<div><h3>Input</h3><pre><code>{{.}}</code></pre></div>{{end}}
               {{range .Outcomes}}<div><h3>Outcome <code>{{.Name}}</code></h3><pre><code>{{or .Schema "any result"}}</code></pre></div>{{end}}
               {{with .Output}}<div><h3>Output</h3><pre><code>{{.}}</code></pre></div>{{end}}
+            </div>
+            {{end}}
+            {{if .Artifacts}}
+            <div class="artifacts">
+              <div class="artifact-grid">
+                <div>
+                <h3>Artifacts</h3>
+                <ul class="artifact-list">
+                  {{range .Artifacts}}
+                  <li class="artifact">
+                    <div class="artifact-head"><code class="artifact-name">{{.Name}}</code><span class="source">{{with .Server}}from {{if $.Graph}}<a href="#mcp-{{.}}">{{.}}</a>{{else}}{{.}}{{end}}{{else}}declared by this task{{end}}</span></div>
+                    <p class="placement">{{.Placement}}</p>
+                  </li>
+                  {{end}}
+                </ul>
+                </div>
+                <div class="tag-preview">
+                  <h3>Tag</h3>
+                  <pre><code>{{range .Tag}}<span class="key">{{.Key}}:</span> <span class="{{if .Pending}}pending{{else}}value{{end}}">{{.Value}}</span>
+{{end}}</code></pre>
+                </div>
+              </div>
             </div>
             {{end}}
             {{if .System}}<h3 class="prose-head">System</h3><div class="prose system">{{.System}}</div>{{end}}

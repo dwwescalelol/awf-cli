@@ -2,7 +2,7 @@ openawf: 0.1.0
 name: ship-feature
 summary: Take an incoming ticket from triage to a verified production release.
 model: anthropic/claude-sonnet-5
-version: 1.0.0
+version: 1.1.0
 sha: sha256-66001009e547fe5fe7b02e22c22ce38b9c9bb77a349f454b2f4c116009cc75d0
 start: intake
 orchestration:

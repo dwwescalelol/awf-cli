@@ -79,7 +79,7 @@ GOOS=js GOARCH=wasm go build ./cmd/awf-wasm
 
 `cmd/awf-wasm` is the browser build that the openawf.org playground runs.
 
-`internal/schema/<version>/` holds the spec's schemas and examples. `scripts/sync-spec.sh` copies them from OpenAWF-Specification at the tag in `spec.version`, and writes each example into `.awf/_/`. A spec update is: change `spec.version`, run the script, commit.
+`internal/schema/<version>/` holds the spec's schemas and examples. `scripts/sync-spec.sh` copies them from OpenAWF-Specification at the tag in `spec.version`, and replaces `.awf/_/` with the examples. A spec update is: change `spec.version`, run the script, commit.
 
 ## License
 

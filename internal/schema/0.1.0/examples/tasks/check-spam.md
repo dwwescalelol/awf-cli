@@ -1,13 +1,12 @@
 ---
 openawf: 0.1.0
-version: 0.1.0
 summary: What this task does.
 outcomes:
   pass:
     type: object
   fail:
     type: object
-sha: sha256-b9b33017406878c6e5ea8d53b9ae0de4005b137dced7ef4789e22875d04555a2
+sha: null
 ---
 
 # check-spam

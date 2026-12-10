@@ -21,7 +21,6 @@ var taskMembers = map[string]member{
 	"metadata": asWritten,
 	"input":    asWritten,
 	"output":   asWritten,
-	"outcomes": asWritten,
 }
 
 var serverMembers = map[string]member{

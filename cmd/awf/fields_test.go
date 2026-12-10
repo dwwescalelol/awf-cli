@@ -31,11 +31,12 @@ model: anthropic/claude-sonnet-5
 effort: high
 max-turns: 5
 timeout: 30000
-outcomes:
-  ok:
-    type: object
-  fail:
-    type: object
+output:
+  outcomes:
+    ok:
+      type: object
+    fail:
+      type: object
 system: |
   You build.
 x-runner:

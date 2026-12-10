@@ -28,7 +28,7 @@ func TestTaskRoundTrip(t *testing.T) {
 	if task.SHA != nil {
 		t.Errorf("sha: got %q, want null", *task.SHA)
 	}
-	if names := task.Outcomes.Names(); len(names) != 2 || names[0] != "ok" || names[1] != "fail" {
+	if names := task.Output.Outcomes.Names(); len(names) != 2 || names[0] != "ok" || names[1] != "fail" {
 		t.Errorf("outcomes: got %q, want ok then fail", names)
 	}
 	if task.System != "You write diffs." || task.Effort != Low || task.MaxTurns != 5 || task.Timeout != 30000 {
@@ -78,10 +78,10 @@ func TestWorkflowRoundTrip(t *testing.T) {
 		t.Errorf("plan task: got %+v", task)
 	}
 	review := wf.Tasks["review"].Task
-	if names := review.Outcomes.Names(); len(names) != 2 || names[0] != "ok" || names[1] != "fail" {
+	if names := review.Output.Outcomes.Names(); len(names) != 2 || names[0] != "ok" || names[1] != "fail" {
 		t.Errorf("review outcomes: got %q, want ok then fail", names)
 	}
-	if fail := review.Outcomes[1].Schema; fail["type"] != "object" || fail["properties"] == nil {
+	if fail := review.Output.Outcomes[1].Schema; fail["type"] != "object" || fail["properties"] == nil {
 		t.Errorf("fail schema: got %+v", fail)
 	}
 	if len(review.Model) != 2 || review.Model[0] != "anthropic/claude-sonnet-5" {

@@ -156,17 +156,25 @@ type Task struct {
 	Metadata        Metadata        `yaml:"metadata,omitempty"`
 	License         string          `yaml:"license,omitempty"`
 	Input           map[string]any  `yaml:"input,omitempty"`
-	Output          map[string]any  `yaml:"output,omitempty"`
+	Output          Output          `yaml:"output,omitempty"`
 	Model           Models          `yaml:"model,omitempty"`
 	Effort          Effort          `yaml:"effort,omitempty"`
 	MaxTurns        int             `yaml:"max-turns,omitempty"`
 	Timeout         int             `yaml:"timeout,omitempty"`
-	Outcomes        Outcomes        `yaml:"outcomes,omitempty"`
 	Uses            []string        `yaml:"uses,omitempty"`
 	System          Body            `yaml:"system,omitempty"`
 	Body            Body            `yaml:"body,omitempty"`
 	Extensions      Extensions      `yaml:"-"`
 }
+
+// Output is a task's result. It holds one JSON Schema in Schema, or the
+// outcomes the task may report in Outcomes.
+type Output struct {
+	Schema   map[string]any
+	Outcomes Outcomes
+}
+
+func (o Output) IsZero() bool { return o.Schema == nil && o.Outcomes == nil }
 
 // Outcomes maps each outcome a task may report to the JSON Schema of its
 // result, in declaration order.
@@ -530,6 +538,32 @@ func (m Models) MarshalYAML() (any, error) {
 		return m[0], nil
 	}
 	return []string(m), nil
+}
+
+func (o *Output) UnmarshalYAML(data []byte) error {
+	var fields map[string]any
+	if err := yaml.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if _, ok := fields["outcomes"]; !ok {
+		o.Schema = fields
+		return nil
+	}
+	var wrapper struct {
+		Outcomes Outcomes `yaml:"outcomes"`
+	}
+	if err := yaml.Unmarshal(data, &wrapper); err != nil {
+		return err
+	}
+	o.Outcomes = wrapper.Outcomes
+	return nil
+}
+
+func (o Output) MarshalYAML() (any, error) {
+	if o.Outcomes != nil {
+		return yaml.MapSlice{{Key: "outcomes", Value: o.Outcomes}}, nil
+	}
+	return o.Schema, nil
 }
 
 func (o *Outcomes) UnmarshalYAML(data []byte) error {

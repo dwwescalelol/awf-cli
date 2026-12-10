@@ -13,14 +13,15 @@ tasks:
   plan:
     body: plan
   review:
-    outcomes:
-      ok:
-        type: object
-      fail:
-        type: object
-        properties:
-          reason:
-            type: string
+    output:
+      outcomes:
+        ok:
+          type: object
+        fail:
+          type: object
+          properties:
+            reason:
+              type: string
     uses:
       - gh
     body: review

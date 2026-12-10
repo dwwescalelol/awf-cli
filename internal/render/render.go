@@ -212,8 +212,8 @@ func Workflow(out io.Writer, path string, source []byte, doc *manifest.Workflow,
 
 // Task writes the page for a stored task. name is its id.
 func Task(out io.Writer, path, name string, source []byte, doc *manifest.Task) error {
-	outcomes := make([]awf.Outcome, 0, len(doc.Outcomes))
-	for _, o := range doc.Outcomes {
+	outcomes := make([]awf.Outcome, 0, len(doc.Output.Outcomes))
+	for _, o := range doc.Output.Outcomes {
 		outcomes = append(outcomes, awf.Outcome{Name: o.Name, Schema: o.Schema})
 	}
 	t, err := task(&awf.Task{
@@ -226,7 +226,7 @@ func Task(out io.Writer, path, name string, source []byte, doc *manifest.Task) e
 		Timeout:  doc.Timeout,
 		System:   string(doc.System),
 		Input:    doc.Input,
-		Output:   doc.Output,
+		Output:   doc.Output.Schema,
 		Outcomes: outcomes,
 		Body:     string(doc.Body),
 	}, doc)

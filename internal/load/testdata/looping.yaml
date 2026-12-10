@@ -11,9 +11,10 @@ orchestration:
   done: null
 tasks:
   plan:
-    outcomes:
-      ok: {}
-      fail: {}
+    output:
+      outcomes:
+        ok: {}
+        fail: {}
     body: plan
   loop:
     body: loop

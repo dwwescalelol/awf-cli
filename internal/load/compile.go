@@ -115,8 +115,8 @@ func task(name string, doc *manifest.Task, wf *manifest.Workflow, servers map[st
 
 	errs = append(errs, params("tasks/"+name+"/", doc, inYAML("tasks/"+name+"/"))...)
 
-	outcomes := make([]awf.Outcome, 0, len(doc.Outcomes))
-	for _, outcome := range doc.Outcomes {
+	outcomes := make([]awf.Outcome, 0, len(doc.Output.Outcomes))
+	for _, outcome := range doc.Output.Outcomes {
 		outcomes = append(outcomes, awf.Outcome{Name: outcome.Name, Schema: outcome.Schema})
 	}
 
@@ -129,7 +129,7 @@ func task(name string, doc *manifest.Task, wf *manifest.Workflow, servers map[st
 		MaxTurns: doc.MaxTurns,
 		Timeout:  doc.Timeout,
 		Input:    doc.Input,
-		Output:   doc.Output,
+		Output:   doc.Output.Schema,
 		Outcomes: outcomes,
 		Uses:     uses,
 		System:   string(doc.System),

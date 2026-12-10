@@ -206,9 +206,10 @@ tasks:
         p: {default: null, const: "007", enum: [null, "", "true", 1.50]}
         q: {}
       required: []
-    outcomes:
-      pass: {}
-      fail: {type: object, properties: {}}
+    output:
+      outcomes:
+        pass: {}
+        fail: {type: object, properties: {}}
     body: a
     x-task: ""
   b:
@@ -239,7 +240,7 @@ func TestForm(t *testing.T) {
 		`"orchestration":{"a":{"fail":"a","pass":"b"},"b":{"session":"fresh","task":"c"},"c":{"task":"d","x-edge":null},"d":null},` +
 		`"start":"a","tasks":{` +
 		`"a":{"body":"a","input":{"properties":{"p":{"const":"007","default":null,"enum":[null,"","true",1.5]},"q":{}},"required":[],"type":"object"},` +
-		`"outcomes":{"fail":{"properties":{},"type":"object"},"pass":{}},"sha":"sha256-nested","version":"2.0.0","x-task":""},` +
+		`"output":{"outcomes":{"fail":{"properties":{},"type":"object"},"pass":{}}},"sha":"sha256-nested","version":"2.0.0","x-task":""},` +
 		`"b":{"body":"b"},"c":{"body":"c"},"d":{"body":"d"}},` +
 		`"x-list":[null,"",{}],"x-null":null,"x-top":{}}`
 	if got := workflowContent(t, written); got != want {

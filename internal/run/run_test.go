@@ -43,7 +43,7 @@ type script struct {
 	stop context.CancelFunc
 }
 
-func (s *script) Resolve(model string) (Model, error) {
+func (s *script) Resolve(model, _ string) (Model, error) {
 	if !strings.HasPrefix(model, "stub/") {
 		return nil, ErrNoProvider
 	}
@@ -499,7 +499,7 @@ func installTasks(t *testing.T, dir string) *store.Store {
 
 type anyModel struct{ m Model }
 
-func (a anyModel) Resolve(string) (Model, error) { return a.m, nil }
+func (a anyModel) Resolve(string, string) (Model, error) { return a.m, nil }
 
 // pathModel reports the outcome of the current task that leads closest to a
 // terminal task.

@@ -7,12 +7,16 @@ import (
 	"os"
 	"strings"
 
+	sdk "github.com/anthropics/anthropic-sdk-go"
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/plugins/anthropic"
 	"github.com/firebase/genkit/go/plugins/compat_oai/openai"
 	"github.com/firebase/genkit/go/plugins/googlegenai"
 	"github.com/firebase/genkit/go/plugins/ollama"
+	oai "github.com/openai/openai-go"
+	"github.com/openai/openai-go/shared"
+	"google.golang.org/genai"
 )
 
 var (
@@ -26,10 +30,10 @@ type Model interface {
 	Generate(ctx context.Context, req *ai.ModelRequest) (*ai.ModelResponse, error)
 }
 
-// Models resolves an OpenAWF model, written provider/name, to a Model the
-// runner can call.
+// Models resolves an OpenAWF model, written provider/name, and an effort to
+// a Model the runner can call.
 type Models interface {
-	Resolve(model string) (Model, error)
+	Resolve(model, effort string) (Model, error)
 }
 
 // provider is a Genkit plugin that serves one OpenAWF provider.
@@ -40,17 +44,26 @@ type provider struct {
 	// plugin. An empty list needs none.
 	env []string
 	new func() genkit.GenkitOption
+	// config maps an effort to the plugin's nearest setting, per spec
+	// section 2.5.
+	config func(effort string) any
 }
 
 var providers = map[string]provider{
 	"anthropic": {plugin: "anthropic", env: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}, new: func() genkit.GenkitOption {
 		return genkit.WithPlugins(&anthropic.Anthropic{})
+	}, config: func(effort string) any {
+		return sdk.MessageNewParams{OutputConfig: sdk.OutputConfigParam{Effort: sdk.OutputConfigEffort(effort)}}
 	}},
 	"google": {plugin: "googleai", env: []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"}, new: func() genkit.GenkitOption {
 		return genkit.WithPlugins(&googlegenai.GoogleAI{})
+	}, config: func(effort string) any {
+		return genai.GenerateContentConfig{ThinkingConfig: &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevel(strings.ToUpper(effort))}}
 	}},
 	"openai": {plugin: "openai", env: []string{"OPENAI_API_KEY"}, new: func() genkit.GenkitOption {
 		return genkit.WithPlugins(&openai.OpenAI{})
+	}, config: func(effort string) any {
+		return oai.ChatCompletionNewParams{ReasoningEffort: shared.ReasoningEffort(effort)}
 	}},
 	"ollama": {plugin: "ollama", new: func() genkit.GenkitOption {
 		host := os.Getenv("OLLAMA_HOST")
@@ -58,6 +71,8 @@ var providers = map[string]provider{
 			host = "http://localhost:11434"
 		}
 		return genkit.WithPlugins(&ollama.Ollama{ServerAddress: host})
+	}, config: func(effort string) any {
+		return &ollama.GenerateContentConfig{Think: ollama.ThinkEffort(effort)}
 	}},
 }
 
@@ -92,7 +107,7 @@ func authenticated(p provider) bool {
 	return false
 }
 
-func (k *Genkit) Resolve(model string) (Model, error) {
+func (k *Genkit) Resolve(model, effort string) (Model, error) {
 	name, p, err := split(model)
 	if err != nil {
 		return nil, err
@@ -104,7 +119,11 @@ func (k *Genkit) Resolve(model string) (Model, error) {
 	if m == nil {
 		return nil, fmt.Errorf("%s: %w", model, ErrNoProvider)
 	}
-	return genkitModel{m}, nil
+	g := genkitModel{m: m}
+	if effort != "" {
+		g.config = p.config(effort)
+	}
+	return g, nil
 }
 
 func split(model string) (string, provider, error) {
@@ -116,21 +135,25 @@ func split(model string) (string, provider, error) {
 	return name, p, nil
 }
 
-type genkitModel struct{ m ai.Model }
+type genkitModel struct {
+	m      ai.Model
+	config any
+}
 
 func (g genkitModel) Generate(ctx context.Context, req *ai.ModelRequest) (*ai.ModelResponse, error) {
+	req.Config = g.config
 	return g.m.Generate(ctx, req, nil)
 }
 
 // resolveChain returns the first model of chain that models can run, per
 // runner section 3.1.
-func resolveChain(models Models, chain []string) (string, Model, error) {
+func resolveChain(models Models, chain []string, effort string) (string, Model, error) {
 	if len(chain) == 0 {
 		return "", nil, ErrNoModel
 	}
 	var errs []error
 	for _, name := range chain {
-		m, err := models.Resolve(name)
+		m, err := models.Resolve(name, effort)
 		if err == nil {
 			return name, m, nil
 		}

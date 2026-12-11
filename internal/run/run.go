@@ -123,7 +123,7 @@ func (x *execution) preflight(input any) error {
 		if len(chain) == 0 && x.DefaultModel != "" {
 			chain = []string{x.DefaultModel}
 		}
-		_, m, err := resolveChain(x.Models, chain)
+		_, m, err := resolveChain(x.Models, chain, t.Effort)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("tasks/%s: %w", t.Name, err))
 		}

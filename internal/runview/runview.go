@@ -312,7 +312,10 @@ func (m *Model) artifactsTag(t *task) string {
 // renderArtifacts lists each recorded artifact with the visit that recorded
 // it and the reference the agent gave.
 func (m *Model) renderArtifacts() string {
-	type row struct{ name, visit, ref string }
+	type row struct {
+		name, visit, ref string
+		pending          bool
+	}
 	var rows []row
 	visits := map[string]int{}
 	for _, v := range m.summary.Path {
@@ -322,7 +325,11 @@ func (m *Model) renderArtifacts() string {
 			if t := m.summary.Tasks[v.Task]; t != nil && t.Visits > 1 {
 				visit = fmt.Sprintf("%s #%d", v.Task, visits[v.Task])
 			}
-			rows = append(rows, row{a.Artifact, visit, a.Ref})
+			if a.State == run.Confirmed {
+				rows = append(rows, row{name: a.Artifact, visit: visit, ref: a.Location})
+			} else {
+				rows = append(rows, row{name: a.Artifact, visit: visit, ref: a.Intent, pending: true})
+			}
 		}
 	}
 	if len(rows) == 0 {
@@ -334,9 +341,14 @@ func (m *Model) renderArtifacts() string {
 		visitW = max(visitW, len(r.visit))
 	}
 	var b strings.Builder
-	b.WriteString("    " + faint.Render(pad("artifact", nameW)+"  "+pad("task", visitW)+"  ref (where the agent said it is)") + "\n")
+	statusW := len("confirmed")
+	b.WriteString("    " + faint.Render(pad("artifact", nameW)+"  "+pad("task", visitW)+"  "+pad("status", statusW)+"  location") + "\n")
 	for _, r := range rows {
-		b.WriteString("  " + accent.Render("◆") + " " + pad(r.name, nameW) + "  " + faint.Render(pad(r.visit, visitW)) + "  " + faint.Render(truncate(r.ref, 80)) + "\n")
+		mark, status, ref := good.Render("◆"), good.Render(pad("confirmed", statusW)), truncate(r.ref, 80)
+		if r.pending {
+			mark, status, ref = warn.Render("◇"), warn.Render(pad("pending", statusW)), faint.Render(ref)
+		}
+		b.WriteString("  " + mark + " " + pad(r.name, nameW) + "  " + faint.Render(pad(r.visit, visitW)) + "  " + status + "  " + ref + "\n")
 	}
 	return b.String()
 }

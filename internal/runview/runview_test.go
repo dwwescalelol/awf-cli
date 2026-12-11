@@ -44,14 +44,14 @@ func TestRender(t *testing.T) {
 		{Kind: run.KindAttemptStart, Task: "roll", Attempt: 1, Model: "anthropic/claude-haiku-4-5", Time: at},
 		{Kind: run.KindAttemptFailure, Task: "roll", Attempt: 1, Cause: "reached max-turns", Duration: 2000, Usage: &run.Usage{InputTokens: 900, OutputTokens: 20, Turns: 4, Cost: 0.01}},
 		{Kind: run.KindAttemptStart, Task: "roll", Attempt: 2, Model: "anthropic/claude-haiku-4-5", Time: at.Add(2 * time.Second)},
-		{Kind: run.KindAttemptSuccess, Task: "roll", Attempt: 2, Outcome: "low", Duration: 5000, Usage: &run.Usage{InputTokens: 11190, OutputTokens: 327, Turns: 3, Cost: 0.026}, Artifacts: []run.ArtifactRecord{{Artifact: "log", Ref: "rolls/1.json"}}},
+		{Kind: run.KindAttemptSuccess, Task: "roll", Attempt: 2, Outcome: "low", Duration: 5000, Usage: &run.Usage{InputTokens: 11190, OutputTokens: 327, Turns: 3, Cost: 0.026}, Artifacts: []run.ArtifactRecord{{Artifact: "log", State: run.Confirmed, Location: "rolls/1.json"}, {Artifact: "log", State: run.Pending, Intent: "rolls/x"}}},
 		{Kind: run.KindAttemptStart, Task: "report", Attempt: 1, Model: "anthropic/claude-haiku-4-5", Time: at.Add(7 * time.Second)},
 	} {
 		m.event(e)
 	}
 	got := ansi.Strip(m.render(at.Add(9 * time.Second)))
 	t.Log("\n" + got)
-	for _, want := range []string{"roll ─low→ report", "roll ◆1", "◆ log       roll  rolls/1.json", "roll 1.0.0  run 01234567", "✓ roll", "low", "7 turns", "12.1k in", "$0.036", "7.0s", "running", "total", "9.0s"} {
+	for _, want := range []string{"roll ─low→ report", "roll ◆2", "◆ log       roll  confirmed  rolls/1.json", "◇ log       roll  pending    rolls/x", "roll 1.0.0  run 01234567", "✓ roll", "low", "7 turns", "12.1k in", "$0.036", "7.0s", "running", "total", "9.0s"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("view lacks %q", want)
 		}

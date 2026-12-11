@@ -11,9 +11,10 @@ import (
 
 func bundleCmd() *cobra.Command {
 	workflow := &cobra.Command{
-		Use:   store.Workflow.String() + " <id>",
-		Short: "Dereference a workflow draft's $ref tasks into one document",
-		Args:  cobra.ExactArgs(1),
+		Use:               store.Workflow.String() + " <id>",
+		Short:             "Dereference a workflow draft's $ref tasks into one document",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeIDs(store.Workflow),
 	}
 	workflow.RunE = func(cmd *cobra.Command, args []string) error {
 		global, _ := cmd.Flags().GetBool("global")

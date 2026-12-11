@@ -12,7 +12,9 @@ import (
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		if !errors.Is(err, errShown) {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		os.Exit(1)
 	}
 }
@@ -27,7 +29,7 @@ func run(args []string) error {
 	}
 	root.SetVersionTemplate("awf {{.Version}}\n")
 	root.PersistentFlags().Bool("global", false, "act on the global store: $AWF_HOME, defaults to ~/.awf")
-	root.AddCommand(bundleCmd(), exportCmd(), importCmd(), initCmd(), installCmd(), lsCmd(), lspCmd(), newCmd(), promptCmd(), renderCmd(), runCmd(), sealCmd(), uiCmd(), validateCmd())
+	root.AddCommand(bundleCmd(), exportCmd(), importCmd(), initCmd(), installCmd(), lsCmd(), lspCmd(), newCmd(), promptCmd(), renderCmd(), runCmd(), recordCmd(), sealCmd(), uiCmd(), validateCmd())
 
 	// Cobra checks --help and flag errors before positional arguments. A bad
 	// argument reports first on every path.

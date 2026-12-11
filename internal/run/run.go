@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -38,6 +40,10 @@ const nudges = 2
 // Runner executes workflows.
 type Runner struct {
 	Models Models
+	// Recorder is the command that serves the record tool on stdio. An
+	// agent's task with artifacts gets the tool, and records each artifact
+	// before creating it. When nil, agents record nothing.
+	Recorder []string
 	// Agents runs whole attempts for the models it serves. A model it serves
 	// runs through it instead of Models. When nil, every model runs through
 	// Models.
@@ -62,41 +68,61 @@ type Result struct {
 	Run   string `json:"run"`
 	State State  `json:"state"`
 	// Task is the last task the run executed.
-	Task    string `json:"task"`
-	Outcome string `json:"outcome,omitempty"`
-	Data    any    `json:"data,omitempty"`
+	Task    string   `json:"task"`
+	Outcome string   `json:"outcome,omitempty"`
+	Data    any      `json:"data,omitempty"`
+	Summary *Summary `json:"summary,omitempty"`
 }
 
 // Run executes w from its start task with input.
 func (r *Runner) Run(ctx context.Context, w Workflow, input any) (Result, error) {
 	id := newID()
-	x := &execution{Runner: r, w: w, id: id, histories: map[string][]*ai.Message{}, sessionIDs: map[string]string{}}
+	x := &execution{Runner: r, w: w, id: id, histories: map[string][]*ai.Message{}, sessionIDs: map[string]string{}, summary: NewSummary(w, id)}
 	if err := x.preflight(input); err != nil {
-		return Result{Run: id, State: Failed}, fmt.Errorf("%w:\n%w", ErrPreflight, err)
+		err = fmt.Errorf("%w:\n%w", ErrPreflight, err)
+		x.summary.State, x.summary.Cause = Failed, err.Error()
+		return Result{Run: id, State: Failed, Summary: x.summary}, err
 	}
 	if x.tools == nil {
 		s := newSessions(x.connectors)
 		defer s.Close()
 		x.tools = s
 	}
+	if r.Recorder != nil {
+		dir, err := os.MkdirTemp("", "awf-run-")
+		if err != nil {
+			return Result{Run: id, State: Failed, Summary: x.summary}, err
+		}
+		defer os.RemoveAll(dir)
+		x.records = dir
+	}
 	x.emit(Event{Kind: KindRun, State: Running})
 	res, err := x.walk(ctx, input)
 	x.emit(Event{Kind: KindRun, State: res.State, Task: res.Task, Cause: errText(err)})
+	res.Summary = x.summary
 	return res, err
 }
 
 type execution struct {
 	*Runner
-	w          Workflow
-	id         string
-	models     map[string]Model
-	agents     map[string]Agent
+	w      Workflow
+	id     string
+	models map[string]Model
+	agents map[string]Agent
+	// modelNames holds the model each task runs on.
+	modelNames map[string]string
 	connectors map[string]*connector
 	tools      Tools
 	granted    map[string]map[string]grant
 	histories  map[string][]*ai.Message
 	// sessionIDs holds each task's last agent session.
 	sessionIDs map[string]string
+	summary    *Summary
+	// records is the directory of the run's record files, or empty when
+	// agents record nothing.
+	records string
+	// attempts counts the run's attempts, to name their record files.
+	attempts int
 }
 
 // grant is a tool a task may call, under the name its model sees.
@@ -107,12 +133,12 @@ type grant struct {
 }
 
 func (x *execution) emit(e Event) {
-	if x.Events == nil {
-		return
-	}
 	e.Time = time.Now().UTC()
 	e.Run = x.id
-	x.Events.Emit(e)
+	x.summary.Record(e)
+	if x.Events != nil {
+		x.Events.Emit(e)
+	}
 }
 
 // preflight checks that the run can execute every reachable task, per runner
@@ -121,6 +147,7 @@ func (x *execution) preflight(input any) error {
 	var errs []error
 	x.models = map[string]Model{}
 	x.agents = map[string]Agent{}
+	x.modelNames = map[string]string{}
 	x.connectors = map[string]*connector{}
 	x.tools = x.Tools
 	for _, st := range reachable(x.w.Start) {
@@ -132,11 +159,11 @@ func (x *execution) preflight(input any) error {
 		if len(chain) == 0 && x.DefaultModel != "" {
 			chain = []string{x.DefaultModel}
 		}
-		m, a, err := x.resolveChain(chain, t.Effort)
+		name, m, a, err := x.resolveChain(chain, t.Effort)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("tasks/%s: %w", t.Name, err))
 		}
-		x.models[t.Name], x.agents[t.Name] = m, a
+		x.models[t.Name], x.agents[t.Name], x.modelNames[t.Name] = m, a, name
 		for _, u := range t.Uses {
 			name := u.Server.Name
 			if _, done := x.connectors[name]; done || x.Tools != nil {
@@ -214,7 +241,7 @@ func (x *execution) task(ctx context.Context, st *awf.State, into *awf.Edge, inp
 		resume = into.Session == awf.Resume
 	}
 	for n := 1; ; n++ {
-		x.emit(Event{Kind: KindAttemptStart, Task: t.Name, Attempt: n})
+		x.emit(Event{Kind: KindAttemptStart, Task: t.Name, Attempt: n, Model: x.modelNames[t.Name]})
 		begin := time.Now()
 		var a attempt
 		var err error
@@ -233,7 +260,7 @@ func (x *execution) task(ctx context.Context, st *awf.State, into *awf.Edge, inp
 			a, err = x.attempt(ctx, t, input, history)
 			x.histories[t.Name] = a.history
 		}
-		e := Event{Task: t.Name, Attempt: n, Duration: time.Since(begin).Milliseconds(), Usage: &a.usage}
+		e := Event{Task: t.Name, Attempt: n, Duration: time.Since(begin).Milliseconds(), Usage: &a.usage, Artifacts: a.artifacts}
 		if err == nil {
 			e.Kind, e.Outcome, e.Data = KindAttemptSuccess, a.outcome, a.data
 			x.emit(e)
@@ -248,11 +275,12 @@ func (x *execution) task(ctx context.Context, st *awf.State, into *awf.Edge, inp
 }
 
 type attempt struct {
-	outcome string
-	data    any
-	history []*ai.Message
-	session string
-	usage   Usage
+	outcome   string
+	data      any
+	history   []*ai.Message
+	session   string
+	usage     Usage
+	artifacts []ArtifactRecord
 }
 
 // agentAttempt runs one attempt at a task through an agent, and checks its
@@ -264,15 +292,24 @@ func (x *execution) agentAttempt(ctx context.Context, ag Agent, t *awf.Task, inp
 		defer cancel()
 	}
 	tag := Tag{Workflow: x.w.Name, Version: x.w.Version.String(), SHA: x.w.SHA, Task: t.Name, Run: x.id}
-	res, err := ag.Attempt(ctx, AgentRequest{
+	req := AgentRequest{
 		Task:    t,
-		System:  agentSystemPrompt(t, input, tag),
 		Prompt:  userPrompt(t, input),
 		Schema:  resultSchema(t),
 		Session: session,
 		servers: x.connectors,
-	})
+	}
+	if x.records != "" && len(t.Made()) > 0 {
+		x.attempts++
+		req.records = filepath.Join(x.records, fmt.Sprintf("%d.jsonl", x.attempts))
+		req.recorder = x.Recorder
+	}
+	req.System = agentSystemPrompt(t, input, tag, req.records != "")
+	res, err := ag.Attempt(ctx, req)
 	a := attempt{session: res.Session, usage: res.Usage}
+	if req.records != "" {
+		a.artifacts = readRecords(req.records)
+	}
 	if err != nil {
 		return a, err
 	}

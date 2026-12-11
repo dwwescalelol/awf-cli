@@ -32,11 +32,14 @@ type Event struct {
 	State    State     `json:"state,omitempty"`
 	Task     string    `json:"task,omitempty"`
 	Attempt  int       `json:"attempt,omitempty"`
+	Model    string    `json:"model,omitempty"`
 	Outcome  string    `json:"outcome,omitempty"`
 	Data     any       `json:"data,omitempty"`
 	Cause    string    `json:"cause,omitempty"`
 	Duration int64     `json:"durationMs,omitempty"`
 	Usage    *Usage    `json:"usage,omitempty"`
+	// Artifacts are the artifacts the attempt recorded.
+	Artifacts []ArtifactRecord `json:"artifacts,omitempty"`
 }
 
 // Usage is the token usage of an attempt, summed over its turns.
@@ -44,6 +47,8 @@ type Usage struct {
 	InputTokens  int `json:"inputTokens"`
 	OutputTokens int `json:"outputTokens"`
 	Turns        int `json:"turns"`
+	// Cost is the attempt's cost in US dollars, when its backend reports one.
+	Cost float64 `json:"costUsd,omitempty"`
 }
 
 // Sink receives a run's events.

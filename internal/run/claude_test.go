@@ -65,3 +65,35 @@ func TestAgentUndeclaredOutcomeFailsTheAttempt(t *testing.T) {
 		t.Fatalf("err = %v, want %v", err, ErrOutcome)
 	}
 }
+
+func TestSummary(t *testing.T) {
+	a := &agent{results: []any{
+		map[string]any{"outcome": "fail", "data": map[string]any{"pr": "#1"}},
+		map[string]any{"data": "wrong"},
+		map[string]any{"data": map[string]any{"pr": "#1"}},
+		map[string]any{"outcome": "pass", "data": map[string]any{"summary": "fine"}},
+		map[string]any{"data": nil},
+	}}
+	r := &Runner{Models: &script{}, Agents: a, Tools: &tools{}}
+	res, err := start(r, compile(t, review), map[string]any{"pr": "#1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := res.Summary
+	if s.Workflow != "review" || s.Version != "1.0.0" || s.SHA != "sha256-test" || s.Run != res.Run || s.State != Completed {
+		t.Fatalf("identity = %+v", s)
+	}
+	var path []string
+	for _, v := range s.Path {
+		path = append(path, fmt.Sprintf("%s/%d/%s", v.Task, v.Attempts, v.Outcome))
+	}
+	if want := []string{"check/1/fail", "fix/2/", "check/1/pass", "done/1/"}; !slices.Equal(path, want) {
+		t.Fatalf("path = %q, want %q", path, want)
+	}
+	if c := s.Tasks["check"]; c.Visits != 2 || c.Attempts != 2 || c.Model != "stub/m" {
+		t.Fatalf("check = %+v", c)
+	}
+	if f := s.Tasks["fix"]; f.Visits != 1 || f.Attempts != 2 {
+		t.Fatalf("fix = %+v", f)
+	}
+}

@@ -164,7 +164,7 @@ mcp:
     url: https://api.githubcopilot.com/mcp/
     headers:
       Authorization: "Bearer ${GITHUB_TOKEN}"
-    allow: [get_pull_request, get_pull_request_diff, create_pull_request_review]
+    deny: [merge_pull_request, delete_branch]
     timeout: 60000
     artifacts:
       create_pull_request_review:

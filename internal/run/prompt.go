@@ -133,3 +133,50 @@ func userPrompt(t *awf.Task, input any) string {
 	}
 	return body + "\n\n## Input\n\n```json\n" + string(data) + "\n```\n"
 }
+
+// agentSystemPrompt is the task's system with its parameters replaced, and
+// the runner's instructions for artifacts. The agent's structured output
+// carries the result.
+func agentSystemPrompt(t *awf.Task, input any, tag Tag) string {
+	var parts []string
+	if s := strings.TrimSpace(Substitute(t.System, input)); s != "" {
+		parts = append(parts, s)
+	}
+	if a := artifactInstructions(t, tag); a != "" {
+		parts = append(parts, a)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// resultSchema is the JSON Schema of an agent's result: the outcome and its
+// data, or only the data for a task without outcomes. Tool input schemas
+// reject anyOf at the top level, so the schema pairs no outcome with its data.
+// The runner checks the data against the reported outcome's schema.
+func resultSchema(t *awf.Task) map[string]any {
+	orEmpty := func(s map[string]any) map[string]any {
+		if s == nil {
+			return map[string]any{}
+		}
+		return s
+	}
+	if len(t.Outcomes) == 0 {
+		return map[string]any{
+			"type":       "object",
+			"required":   []any{"data"},
+			"properties": map[string]any{"data": orEmpty(t.Output)},
+		}
+	}
+	var names, data []any
+	for _, o := range t.Outcomes {
+		names = append(names, o.Name)
+		data = append(data, orEmpty(o.Schema))
+	}
+	return map[string]any{
+		"type":     "object",
+		"required": []any{"outcome", "data"},
+		"properties": map[string]any{
+			"outcome": map[string]any{"enum": names},
+			"data":    map[string]any{"anyOf": data},
+		},
+	}
+}

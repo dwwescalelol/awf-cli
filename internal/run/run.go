@@ -27,6 +27,7 @@ var (
 	ErrMismatch  = errors.New("result does not match its schema")
 	ErrInput     = errors.New("input does not match the start task's input")
 	ErrNoEdge    = errors.New("no transition for the outcome")
+	ErrOutcome   = errors.New("undeclared outcome")
 	ErrPreflight = errors.New("preflight failed")
 )
 
@@ -37,6 +38,10 @@ const nudges = 2
 // Runner executes workflows.
 type Runner struct {
 	Models Models
+	// Agents runs whole attempts for the models it serves. A model it serves
+	// runs through it instead of Models. When nil, every model runs through
+	// Models.
+	Agents Agents
 	// DefaultModel runs a task that has no model chain, per runner section
 	// 3.1. When empty, such a task fails preflight.
 	DefaultModel string
@@ -65,7 +70,7 @@ type Result struct {
 // Run executes w from its start task with input.
 func (r *Runner) Run(ctx context.Context, w Workflow, input any) (Result, error) {
 	id := newID()
-	x := &execution{Runner: r, w: w, id: id, histories: map[string][]*ai.Message{}}
+	x := &execution{Runner: r, w: w, id: id, histories: map[string][]*ai.Message{}, sessionIDs: map[string]string{}}
 	if err := x.preflight(input); err != nil {
 		return Result{Run: id, State: Failed}, fmt.Errorf("%w:\n%w", ErrPreflight, err)
 	}
@@ -85,10 +90,13 @@ type execution struct {
 	w          Workflow
 	id         string
 	models     map[string]Model
+	agents     map[string]Agent
 	connectors map[string]*connector
 	tools      Tools
 	granted    map[string]map[string]grant
 	histories  map[string][]*ai.Message
+	// sessionIDs holds each task's last agent session.
+	sessionIDs map[string]string
 }
 
 // grant is a tool a task may call, under the name its model sees.
@@ -112,6 +120,7 @@ func (x *execution) emit(e Event) {
 func (x *execution) preflight(input any) error {
 	var errs []error
 	x.models = map[string]Model{}
+	x.agents = map[string]Agent{}
 	x.connectors = map[string]*connector{}
 	x.tools = x.Tools
 	for _, st := range reachable(x.w.Start) {
@@ -123,11 +132,11 @@ func (x *execution) preflight(input any) error {
 		if len(chain) == 0 && x.DefaultModel != "" {
 			chain = []string{x.DefaultModel}
 		}
-		_, m, err := resolveChain(x.Models, chain, t.Effort)
+		m, a, err := x.resolveChain(chain, t.Effort)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("tasks/%s: %w", t.Name, err))
 		}
-		x.models[t.Name] = m
+		x.models[t.Name], x.agents[t.Name] = m, a
 		for _, u := range t.Uses {
 			name := u.Server.Name
 			if _, done := x.connectors[name]; done || x.Tools != nil {
@@ -207,12 +216,23 @@ func (x *execution) task(ctx context.Context, st *awf.State, into *awf.Edge, inp
 	for n := 1; ; n++ {
 		x.emit(Event{Kind: KindAttemptStart, Task: t.Name, Attempt: n})
 		begin := time.Now()
-		var history []*ai.Message
-		if resume {
-			history = x.histories[t.Name]
+		var a attempt
+		var err error
+		if ag := x.agents[t.Name]; ag != nil {
+			session := ""
+			if resume {
+				session = x.sessionIDs[t.Name]
+			}
+			a, err = x.agentAttempt(ctx, ag, t, input, session)
+			x.sessionIDs[t.Name] = a.session
+		} else {
+			var history []*ai.Message
+			if resume {
+				history = x.histories[t.Name]
+			}
+			a, err = x.attempt(ctx, t, input, history)
+			x.histories[t.Name] = a.history
 		}
-		a, err := x.attempt(ctx, t, input, history)
-		x.histories[t.Name] = a.history
 		e := Event{Task: t.Name, Attempt: n, Duration: time.Since(begin).Milliseconds(), Usage: &a.usage}
 		if err == nil {
 			e.Kind, e.Outcome, e.Data = KindAttemptSuccess, a.outcome, a.data
@@ -231,7 +251,41 @@ type attempt struct {
 	outcome string
 	data    any
 	history []*ai.Message
+	session string
 	usage   Usage
+}
+
+// agentAttempt runs one attempt at a task through an agent, and checks its
+// result.
+func (x *execution) agentAttempt(ctx context.Context, ag Agent, t *awf.Task, input any, session string) (attempt, error) {
+	if t.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(t.Timeout)*time.Millisecond)
+		defer cancel()
+	}
+	tag := Tag{Workflow: x.w.Name, Version: x.w.Version.String(), SHA: x.w.SHA, Task: t.Name, Run: x.id}
+	res, err := ag.Attempt(ctx, AgentRequest{
+		Task:    t,
+		System:  agentSystemPrompt(t, input, tag),
+		Prompt:  userPrompt(t, input),
+		Schema:  resultSchema(t),
+		Session: session,
+		servers: x.connectors,
+	})
+	a := attempt{session: res.Session, usage: res.Usage}
+	if err != nil {
+		return a, err
+	}
+	envelope, _ := res.Result.(map[string]any)
+	if len(t.Outcomes) > 0 {
+		name, _ := envelope["outcome"].(string)
+		if !slices.ContainsFunc(t.Outcomes, func(o awf.Outcome) bool { return o.Name == name }) {
+			return a, fmt.Errorf("%w %q", ErrOutcome, name)
+		}
+		a.outcome = name
+	}
+	a.data, err = result(t, a.outcome, envelope["data"])
+	return a, err
 }
 
 // attempt runs one attempt at a task: the model loop, its tool calls, and the

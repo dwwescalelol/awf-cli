@@ -145,19 +145,30 @@ func (g genkitModel) Generate(ctx context.Context, req *ai.ModelRequest) (*ai.Mo
 	return g.m.Generate(ctx, req, nil)
 }
 
-// resolveChain returns the first model of chain that models can run, per
-// runner section 3.1.
-func resolveChain(models Models, chain []string, effort string) (string, Model, error) {
+// resolveChain returns the first model of chain that the runner can run, per
+// runner section 3.1. A model the runner's agents serve resolves to an Agent,
+// and any other model to a Model.
+func (x *execution) resolveChain(chain []string, effort string) (Model, Agent, error) {
 	if len(chain) == 0 {
-		return "", nil, ErrNoModel
+		return nil, nil, ErrNoModel
 	}
 	var errs []error
 	for _, name := range chain {
-		m, err := models.Resolve(name, effort)
+		if x.Agents != nil {
+			a, err := x.Agents.Resolve(name, effort)
+			if err == nil {
+				return nil, a, nil
+			}
+			if !errors.Is(err, ErrNoProvider) {
+				errs = append(errs, err)
+				continue
+			}
+		}
+		m, err := x.Models.Resolve(name, effort)
 		if err == nil {
-			return name, m, nil
+			return m, nil, nil
 		}
 		errs = append(errs, err)
 	}
-	return "", nil, errors.Join(errs...)
+	return nil, nil, errors.Join(errs...)
 }

@@ -25,7 +25,11 @@ const runLong = `Run a sealed workflow and print the result of its last task as 
 The run's input is a JSON value, given by --input or read from --input-file.
 --input-file - reads standard input. Without either, the input is null.
 
-Each task runs on the first model of its model chain whose provider has
+Each task runs on the first model of its model chain that awf can run. An
+anthropic model runs in headless Claude Code (claude -p) on your Claude Code
+login. Every other model calls its provider's API.
+
+With --api, an anthropic model calls the API too. A provider's API needs its
 credentials: ANTHROPIC_API_KEY, GEMINI_API_KEY or GOOGLE_API_KEY,
 OPENAI_API_KEY, or a local Ollama server at OLLAMA_HOST.
 
@@ -37,6 +41,7 @@ func runCmd() *cobra.Command {
 		inline, _ := flags.GetString("input")
 		file, _ := flags.GetString("input-file")
 		events, _ := flags.GetString("events")
+		api, _ := flags.GetBool("api")
 		input, err := readInput(inline, file, cmd.InOrStdin())
 		if err != nil {
 			return err
@@ -52,7 +57,7 @@ func runCmd() *cobra.Command {
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 		defer stop()
-		res, err := runWorkflow(ctx, r, input, awfrun.NewJSONLines(sink))
+		res, err := runWorkflow(ctx, r, input, api, awfrun.NewJSONLines(sink))
 		if res.Run != "" {
 			out, _ := json.MarshalIndent(res, "", "  ")
 			fmt.Fprintln(cmd.OutOrStdout(), string(out))
@@ -66,6 +71,7 @@ func runCmd() *cobra.Command {
 	wf.Flags().String("input", "", "the run's input, as JSON")
 	wf.Flags().String("input-file", "", "a file holding the run's input as JSON, or - for standard input")
 	wf.Flags().String("events", "", "write events as JSON lines to this file instead of standard error")
+	wf.Flags().Bool("api", false, "run anthropic models through the API instead of Claude Code")
 	wf.MarkFlagsMutuallyExclusive("input", "input-file")
 	return kindCmd(&cobra.Command{
 		Use:   "run",
@@ -98,7 +104,7 @@ func readInput(inline, file string, stdin io.Reader) (any, error) {
 	return v, nil
 }
 
-func runWorkflow(ctx context.Context, r request, input any, sink awfrun.Sink) (awfrun.Result, error) {
+func runWorkflow(ctx context.Context, r request, input any, api bool, sink awfrun.Sink) (awfrun.Result, error) {
 	d, err := resolve(r)
 	if err != nil {
 		return awfrun.Result{}, err
@@ -111,5 +117,8 @@ func runWorkflow(ctx context.Context, r request, input any, sink awfrun.Sink) (a
 		return awfrun.Result{}, err
 	}
 	rn := &awfrun.Runner{Models: awfrun.NewGenkit(ctx), Events: sink}
+	if !api {
+		rn.Agents = awfrun.Claude{}
+	}
 	return rn.Run(ctx, awfrun.Workflow{Workflow: f.Compiled, SHA: *f.Doc.SHA}, input)
 }

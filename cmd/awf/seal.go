@@ -118,8 +118,11 @@ func checkNewer(d document, v version.Version) error {
 }
 
 func sealTask(d document) ([]byte, string, version.Version, error) {
-	f, err := load.ReadTask(d.path, d.at)
-	if err := sealable(d.path, hasSHA(f), err); err != nil {
+	f, err := load.ReadTask(d.path, d.at, load.RequireSealable)
+	if errors.Is(err, seal.ErrSealed) {
+		return nil, "", version.Version{}, fmt.Errorf("%w, make a new draft to change it", err)
+	}
+	if err != nil {
 		return nil, "", version.Version{}, err
 	}
 	f.Doc.SHA = nil
@@ -136,8 +139,11 @@ func sealTask(d document) ([]byte, string, version.Version, error) {
 }
 
 func sealWorkflow(d document) ([]byte, string, version.Version, error) {
-	f, err := load.ReadWorkflow(d.path, d.scope, d.at)
-	if err := sealable(d.path, hasSHA(f), err); err != nil {
+	f, err := load.ReadWorkflow(d.path, d.scope, d.at, load.RequireSealable)
+	if errors.Is(err, seal.ErrSealed) {
+		return nil, "", version.Version{}, fmt.Errorf("%w, make a new draft to change it", err)
+	}
+	if err != nil {
 		return nil, "", version.Version{}, err
 	}
 	if names := unsealed(f); len(names) > 0 {
@@ -168,21 +174,4 @@ func unsealed(f *load.WorkflowFile) []string {
 	}
 	slices.Sort(names)
 	return names
-}
-
-func hasSHA[F *load.TaskFile | *load.WorkflowFile](f F) bool {
-	switch f := any(f).(type) {
-	case *load.TaskFile:
-		return f != nil && f.Doc != nil && f.Doc.SHA != nil
-	case *load.WorkflowFile:
-		return f != nil && f.Doc != nil && f.Doc.SHA != nil
-	}
-	return false
-}
-
-func sealable(path string, sealed bool, err error) error {
-	if sealed {
-		return fmt.Errorf("%s: %w, make a new draft to change it", path, seal.ErrSealed)
-	}
-	return err
 }

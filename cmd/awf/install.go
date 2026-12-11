@@ -22,7 +22,7 @@ var (
 	errNoID        = errors.New("which document? add #<id>")
 	errAmbiguous   = errors.New("both a workflow and a task")
 	errUnbundled   = errors.New("has $ref tasks, ask its author to run awf seal and push")
-	errUnsealed    = errors.New("not sealed")
+	errUnsealed    = load.ErrUnsealed
 	errConflict    = errors.New("already installed with a different sha")
 )
 
@@ -211,12 +211,12 @@ func find(c *remote.Checkout, theirs *store.Store, name store.ID, namespace stri
 
 func check(kind store.DocumentKind, path string, data []byte, at *store.Entry) (*string, error) {
 	var sha *string
+	var err error
 	if kind == store.Task {
-		f, err := load.ParseTask(path, data, at)
-		if err != nil {
-			return nil, err
+		var f *load.TaskFile
+		if f, err = load.ParseTask(path, data, at, load.RequireSealed); err == nil {
+			sha = f.Doc.SHA
 		}
-		sha = f.Doc.SHA
 	} else {
 		if doc, err := manifest.Unmarshal(data); err == nil {
 			for _, entry := range doc.Tasks {
@@ -225,14 +225,13 @@ func check(kind store.DocumentKind, path string, data []byte, at *store.Entry) (
 				}
 			}
 		}
-		f, err := load.ParseWorkflow(path, data, nil, at, nil)
-		if err != nil {
-			return nil, err
+		var f *load.WorkflowFile
+		if f, err = load.ParseWorkflow(path, data, nil, at, nil, load.RequireSealed); err == nil {
+			sha = f.Doc.SHA
 		}
-		sha = f.Doc.SHA
 	}
-	if sha == nil {
-		return nil, fmt.Errorf("%s: %w, ask its author to run awf seal and push", path, errUnsealed)
+	if errors.Is(err, load.ErrUnsealed) {
+		return nil, fmt.Errorf("%w, ask its author to run awf seal and push", err)
 	}
-	return sha, nil
+	return sha, err
 }

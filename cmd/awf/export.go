@@ -97,9 +97,6 @@ func exportDocument(r request, format string) (exported, error) {
 	if err != nil {
 		return exported{}, err
 	}
-	if d.at != nil && d.at.Draft || store.IsDraft(d.path) && store.InScope(d.path) {
-		return exported{}, fmt.Errorf("%s: %w, seal it or name a sealed version", d.path, errUnsealed)
-	}
 	var files []adapter.File
 	var losses []adapter.Loss
 	if r.kind == store.Task {
@@ -134,8 +131,11 @@ func exportDocument(r request, format string) (exported, error) {
 
 // exportTask checks the task is sealed and, given an exporter, converts it.
 func exportTask(d document, exporter adapter.Exporter) ([]adapter.File, []adapter.Loss, error) {
-	f, err := load.ReadTask(d.path, d.at)
-	if err := exportable(d.path, hasSHA(f), err); err != nil || exporter == nil {
+	f, err := load.ReadTask(d.path, d.at, load.RequireSealed)
+	if errors.Is(err, load.ErrUnsealed) {
+		return nil, nil, fmt.Errorf("%w, seal it or name a sealed version", err)
+	}
+	if err != nil || exporter == nil {
 		return nil, nil, err
 	}
 	name := store.Stem(d.path)
@@ -148,19 +148,12 @@ func exportTask(d document, exporter adapter.Exporter) ([]adapter.File, []adapte
 // exportWorkflow checks the workflow is sealed and, given an exporter,
 // converts it.
 func exportWorkflow(d document, exporter adapter.Exporter) ([]adapter.File, []adapter.Loss, error) {
-	f, err := load.ReadWorkflow(d.path, d.scope, d.at)
-	if err := exportable(d.path, hasSHA(f), err); err != nil || exporter == nil {
+	f, err := load.ReadWorkflow(d.path, d.scope, d.at, load.RequireSealed)
+	if errors.Is(err, load.ErrUnsealed) {
+		return nil, nil, fmt.Errorf("%w, seal it or name a sealed version", err)
+	}
+	if err != nil || exporter == nil {
 		return nil, nil, err
 	}
 	return exporter.ExportWorkflow(f.Doc)
-}
-
-func exportable(path string, sealed bool, err error) error {
-	if err != nil {
-		return err
-	}
-	if !sealed {
-		return fmt.Errorf("%s: %w, seal it or name a sealed version", path, errUnsealed)
-	}
-	return nil
 }

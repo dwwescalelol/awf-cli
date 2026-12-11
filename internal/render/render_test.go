@@ -65,7 +65,7 @@ func TestTaskPage(t *testing.T) {
 		`<dt>Model</dt><dd><code>anthropic/claude-sonnet-5</code></dd>`,
 		`<dt>Effort</dt><dd>low</dd>`,
 		`<dt>Max turns</dt><dd>3</dd>`,
-		`<dt>Timeout</dt><dd>1500 ms per attempt</dd>`,
+		`<dt>Timeout</dt><dd><span class="param">1500 ms</span> per attempt</dd>`,
 		`<dt>Authors</dt><dd>Ada, Lin</dd>`,
 		`<dt>External version</dt><dd><code>ext-1</code></dd>`,
 		`<h3 class="section-label">Output</h3>`,
@@ -171,7 +171,7 @@ func TestServers(t *testing.T) {
 	page := out.String()
 	for _, want := range []string{
 		`<code class="brief" title="https://api.githubcopilot.com/mcp/">https://api.githubcopilot.com/mcp/</code>`,
-		`<dt>Timeout</dt><dd>1 min per tool call</dd>`,
+		`<dt>Timeout</dt><dd><span class="param">1 min</span> per tool call</dd>`,
 		`<code class="sname">Authorization</code><a class="param" href="#val-GITHUB_TOKEN">${GITHUB_TOKEN}</a><span class="policy">with fixed text</span>`,
 		`<dt>Package</dt><dd><code>@modelcontextprotocol/server-filesystem</code> <span class="muted">npm 2.0.0</span></dd>`,
 		`<dt>Args</dt><dd class="argv"><code><a class="param" href="#val-REPO_DIR">${REPO_DIR}</a></code></dd>`,
@@ -184,8 +184,8 @@ func TestServers(t *testing.T) {
 		`<tr id="art-review">`,
 		`<a class="chip tool" href="#mcp-github">github/create_pull_request_review</a>`,
 		`<dialog class="full" data-full`,
-		"<g class=\"res tool\" data-key=\"github/create_pull_request_review\" data-tip=\"github/create_pull_request_review\n\nCalled by: approve, comment\nCreates: review\">",
-		"<g class=\"res artifact\" data-key=\"review\" data-tip=\"review\nEnd the review body with the tag.\nCreated by: github/create_pull_request_review\">",
+		"<g class=\"res tool\" data-id=\"r1\" data-tip=\"github/create_pull_request_review\">",
+		"<g class=\"res artifact\" data-id=\"r2\" data-tip=\"review\nEnd the review body with the tag.\">",
 		`class="link creates"`,
 		`class="badge server"`,
 		`class="badge artifact"`,

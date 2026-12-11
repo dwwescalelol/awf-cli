@@ -480,8 +480,12 @@ func task(t *awf.Task, doc *manifest.Task) (TaskView, error) {
 	for _, u := range t.Uses {
 		out.Uses = append(out.Uses, Use{Label: u.String(), Server: u.Server.Name})
 	}
-	for _, a := range t.Artifacts {
-		out.Artifacts = append(out.Artifacts, ArtifactView{Name: a.Name, Placement: a.Placement, Tool: a.Tool})
+	for _, m := range t.Made() {
+		v := ArtifactView{Name: m.Artifact.Name, Placement: m.Artifact.Placement}
+		if m.Tool != nil {
+			v.Tool = m.Tool.String()
+		}
+		out.Artifacts = append(out.Artifacts, v)
 	}
 	return out, nil
 }
@@ -744,21 +748,23 @@ func toolRows(srv *awf.MCPServer, states []*awf.State) ([]ToolRow, bool, []strin
 		for _, u := range st.Task.Uses {
 			switch {
 			case u.Server != srv:
-			case u.Tool == "":
+			case u.Tool == nil:
 				if !slices.Contains(whole, st.Task.Name) {
 					whole = append(whole, st.Task.Name)
 				}
 			default:
-				r := row(u.Tool)
+				r := row(u.Tool.Name)
 				if !slices.Contains(r.Tasks, st.Task.Name) {
 					r.Tasks = append(r.Tasks, st.Task.Name)
 				}
 			}
 		}
 	}
-	for _, a := range srv.Artifacts {
-		r := row(strings.TrimPrefix(a.Tool, srv.Name+"/"))
-		r.Creates = append(r.Creates, a.Name)
+	for _, t := range srv.Tools {
+		for _, a := range t.Artifacts {
+			r := row(t.Name)
+			r.Creates = append(r.Creates, a.Name)
+		}
 	}
 	for _, name := range srv.Deny {
 		row(name)
@@ -811,13 +817,13 @@ func values(servers []*awf.MCPServer) []Value {
 
 func artifactRows(w *awf.Workflow) []ArtifactRow {
 	var rows []ArtifactRow
-	index := make(map[string]int)
-	row := func(name, placement string) *ArtifactRow {
-		if i, ok := index[name]; ok {
+	index := make(map[*awf.Artifact]int)
+	row := func(a *awf.Artifact) *ArtifactRow {
+		if i, ok := index[a]; ok {
 			return &rows[i]
 		}
-		index[name] = len(rows)
-		rows = append(rows, ArtifactRow{Name: name, Placement: placement})
+		index[a] = len(rows)
+		rows = append(rows, ArtifactRow{Name: a.Name, Placement: a.Placement})
 		return &rows[len(rows)-1]
 	}
 	maker := func(r *ArtifactRow, m Maker) {
@@ -826,22 +832,22 @@ func artifactRows(w *awf.Workflow) []ArtifactRow {
 		}
 	}
 	for _, a := range w.Artifacts {
-		row(a.Name, a.Placement).Declared = true
+		row(a).Declared = true
 	}
 	for _, st := range flowOrder(w) {
 		for _, a := range st.Task.Artifacts {
-			if a.Tool == "" {
-				maker(row(a.Name, a.Placement), Maker{Label: st.Task.Name, Href: "#task-" + st.Task.Name})
-			}
+			maker(row(a), Maker{Label: st.Task.Name, Href: "#task-" + st.Task.Name})
 		}
 	}
 	for _, srv := range w.Servers {
-		for _, a := range srv.Artifacts {
-			maker(row(a.Name, a.Placement), Maker{Label: a.Tool, Href: "#mcp-" + srv.Name, Tool: true})
+		for _, t := range srv.Tools {
+			for _, a := range t.Artifacts {
+				maker(row(a), Maker{Label: t.String(), Href: "#mcp-" + srv.Name, Tool: true})
+			}
 		}
 	}
 	for _, a := range w.UnusedArtifacts() {
-		rows[index[a.Name]].Unused = true
+		rows[index[a]].Unused = true
 	}
 	return rows
 }
@@ -853,10 +859,10 @@ func serverUse(t *awf.Task, srv *awf.MCPServer) (ServerUse, bool) {
 			continue
 		}
 		found = true
-		if u.Tool == "" {
+		if u.Tool == nil {
 			whole = true
 		} else {
-			use.Tools = append(use.Tools, u.Tool)
+			use.Tools = append(use.Tools, u.Tool.Name)
 		}
 	}
 	if whole {

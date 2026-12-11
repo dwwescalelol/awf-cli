@@ -231,3 +231,14 @@ func load(version, name string) (*jsonschema.Schema, error) {
 	}
 	return c.Compile(base + name)
 }
+
+// examples holds <version>/examples/workflows for each spec version.
+//
+//go:embed */examples/workflows
+var examples embed.FS
+
+// Example returns the example workflow named name for the current spec
+// version.
+func Example(name string) ([]byte, error) {
+	return examples.ReadFile(Spec + "/examples/workflows/" + name + ".yaml")
+}

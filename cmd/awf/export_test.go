@@ -19,7 +19,7 @@ func TestExport(t *testing.T) {
 	}
 
 	out := filepath.Join(root, "out", "deploy.yaml")
-	e, err := exportDocument(request{kind: store.Workflow, args: []string{"deploy", out}})
+	e, err := exportDocument(request{kind: store.Workflow, args: []string{"deploy", out}}, formatAWF)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,10 +34,10 @@ func TestExport(t *testing.T) {
 	}
 
 	again := filepath.Join(root, "again.yaml")
-	if _, err := exportDocument(request{kind: store.Workflow, file: out, args: []string{again}}); err != nil {
+	if _, err := exportDocument(request{kind: store.Workflow, file: out, args: []string{again}}, formatAWF); err != nil {
 		t.Errorf("-f: %v", err)
 	}
-	if _, err := exportDocument(request{kind: store.Task, args: []string{"acme#build", filepath.Join(root, "build.md")}}); err != nil {
+	if _, err := exportDocument(request{kind: store.Task, args: []string{"acme#build", filepath.Join(root, "build.md")}}, formatAWF); err != nil {
 		t.Errorf("foreign namespace: %v", err)
 	}
 }
@@ -82,7 +82,7 @@ func TestExportRejects(t *testing.T) {
 		{name: "not a document", r: request{kind: store.Workflow, args: []string{"deploy@0.1.0", filepath.Join(root, "deploy.txt")}}, want: store.ErrNotADocument},
 	}
 	for _, tt := range tests {
-		if _, err := exportDocument(tt.r); !errors.Is(err, tt.want) {
+		if _, err := exportDocument(tt.r, formatAWF); !errors.Is(err, tt.want) {
 			t.Errorf("%s: got %v, want %v", tt.name, err, tt.want)
 		}
 	}

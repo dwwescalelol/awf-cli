@@ -49,7 +49,8 @@ A command that acts on a document takes its kind (`workflow` or `task`) and a ta
 | `awf ls [<kind>]` | List the documents in the store |
 | `awf install <namespace>#<id>[@<version>]` | Install a sealed document from a git repository |
 | `awf import <kind> <target> [<id>]` | Copy a document into a draft in `_` |
-| `awf export <kind> <target> <path>` | Copy a sealed document out of the store |
+| `awf export <kind> <target> <path> [--format claude]` | Copy a sealed document out of the store, or convert it to another format |
+| `awf prompt import <path> --format claude` | Print a prompt that has an agent import another format into a draft |
 | `awf lsp` | Run the language server over stdio |
 
 `awf <command> --help` lists every flag.

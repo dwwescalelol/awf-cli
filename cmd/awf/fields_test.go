@@ -256,7 +256,7 @@ func TestFieldsRoundTrip(t *testing.T) {
 	checkWorkflowFields(t, imported)
 
 	out := filepath.Join(root, "out", "deploy.yaml")
-	if _, err := exportDocument(request{kind: store.Workflow, args: []string{"deploy", out}}); err != nil {
+	if _, err := exportDocument(request{kind: store.Workflow, args: []string{"deploy", out}}, formatAWF); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	if exported, err := os.ReadFile(out); err != nil || string(exported) != string(sealedWorkflow) {

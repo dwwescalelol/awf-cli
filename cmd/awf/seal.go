@@ -30,10 +30,11 @@ Seal refuses a workflow whose $ref tasks are unsealed.
 
 func sealKindCmd(kind store.DocumentKind, short, long string) *cobra.Command {
 	return &cobra.Command{
-		Use:   kind.String() + " <id>",
-		Short: short,
-		Long:  long,
-		Args:  cobra.ExactArgs(1),
+		Use:               kind.String() + " <id>",
+		Short:             short,
+		Long:              long,
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeIDs(kind),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			global, _ := cmd.Flags().GetBool("global")
 			path, sha, err := sealDocument(request{kind: kind, args: args, global: global})

@@ -115,6 +115,33 @@ func precheck(cmd *cobra.Command) error {
 	return nil
 }
 
+// completeIDs completes the first argument with the ids of kind in scope.
+func completeIDs(kind store.DocumentKind) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		file, _ := cmd.Flags().GetString("file")
+		if len(args) > 0 || file != "" {
+			if cmd.Flags().Lookup("file") != nil {
+				return nil, cobra.ShellCompDirectiveDefault
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		global, _ := cmd.Flags().GetBool("global")
+		scope, err := store.Resolve(global)
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		documents, _, err := scope.List(kind)
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		ids := make([]cobra.Completion, len(documents))
+		for i, d := range documents {
+			ids[i] = d.ID.String()
+		}
+		return ids, cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
 type request struct {
 	kind   store.DocumentKind
 	args   []string
@@ -125,9 +152,10 @@ type request struct {
 // documentCmd runs on one document of kind, named by id or by -f.
 func documentCmd(kind store.DocumentKind, short string, run func(*cobra.Command, request) error) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   kind.String() + " ([<namespace>#]<id>[@<version>] | -f <path>)",
-		Short: short,
-		Args:  targetArgs(kind),
+		Use:               kind.String() + " ([<namespace>#]<id>[@<version>] | -f <path>)",
+		Short:             short,
+		Args:              targetArgs(kind),
+		ValidArgsFunction: completeIDs(kind),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			global, _ := cmd.Flags().GetBool("global")
 			file, _ := cmd.Flags().GetString("file")

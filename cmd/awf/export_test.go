@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dwwescalelol/awf-cli/internal/load"
 	"github.com/dwwescalelol/awf-cli/internal/store"
 )
 
@@ -72,8 +73,8 @@ func TestExportRejects(t *testing.T) {
 		want error
 	}{
 		{name: "draft", r: request{kind: store.Workflow, args: []string{"draft-only", filepath.Join(root, "d.yaml")}}, want: errUnsealed},
-		{name: "draft with a sha", r: request{kind: store.Workflow, args: []string{"deploy", filepath.Join(root, "a.yaml")}}, want: errUnsealed},
-		{name: "-f draft with a sha", r: request{kind: store.Workflow, file: draft, args: []string{filepath.Join(root, "b.yaml")}}, want: errUnsealed},
+		{name: "draft with a sha", r: request{kind: store.Workflow, args: []string{"deploy", filepath.Join(root, "a.yaml")}}, want: load.ErrSealedDraft},
+		{name: "-f draft with a sha", r: request{kind: store.Workflow, file: draft, args: []string{filepath.Join(root, "b.yaml")}}, want: load.ErrSealedDraft},
 		{name: "into a scope", r: request{kind: store.Workflow, args: []string{"deploy@0.1.0", filepath.Join(root, ".awf", "deploy.yaml")}}, want: errIntoScope},
 		{name: "symlink to a missing dir in a scope", r: request{kind: store.Workflow, args: []string{"deploy@0.1.0", filepath.Join(link, "new", "deploy.yaml")}}, want: errIntoScope},
 		{name: "relative $AWF_HOME", r: request{kind: store.Workflow, args: []string{"deploy@0.1.0", filepath.Join(root, "home", "new", "deploy.yaml")}}, want: errIntoScope},

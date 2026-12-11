@@ -104,12 +104,12 @@ func sealDoc(r request) result {
 
 func sealed(r request) ([]byte, string, error) {
 	if r.kind() == store.Task {
-		f, err := load.ParseTask(r.path, r.data, nil)
+		f, err := load.ParseTask(r.path, r.data, nil, load.RequireSealable)
+		if errors.Is(err, seal.ErrSealed) {
+			return nil, "", fmt.Errorf("%w, make a new draft to change it", err)
+		}
 		if err != nil {
 			return nil, "", err
-		}
-		if f.Doc.SHA != nil {
-			return nil, "", fmt.Errorf("%s: %w, make a new draft to change it", r.path, seal.ErrSealed)
 		}
 		if f.Doc.Version == (version.Version{}) {
 			return nil, "", fmt.Errorf("%s: %w", r.path, errNoVersion)
@@ -122,12 +122,12 @@ func sealed(r request) ([]byte, string, error) {
 		data, err := manifest.MarshalTask(f.Doc)
 		return data, sha, err
 	}
-	f, err := load.ParseWorkflow(r.path, r.data, nil, nil, r.read)
+	f, err := load.ParseWorkflow(r.path, r.data, nil, nil, r.read, load.RequireSealable)
+	if errors.Is(err, seal.ErrSealed) {
+		return nil, "", fmt.Errorf("%w, make a new draft to change it", err)
+	}
 	if err != nil {
 		return nil, "", err
-	}
-	if f.Doc.SHA != nil {
-		return nil, "", fmt.Errorf("%s: %w, make a new draft to change it", r.path, seal.ErrSealed)
 	}
 	var names []string
 	for name := range f.Sources {

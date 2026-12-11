@@ -3,6 +3,7 @@ package load
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -28,15 +29,17 @@ type TaskFile struct {
 	Doc    *manifest.TaskDocument
 }
 
-func ReadTask(path string, at *store.Entry) (*TaskFile, error) {
+func ReadTask(path string, at *store.Entry, checks ...Check) (*TaskFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return ParseTask(path, data, at)
+	return ParseTask(path, data, at, checks...)
 }
 
-func ParseTask(path string, data []byte, at *store.Entry) (*TaskFile, error) {
+// ParseTask validates a task document, then runs checks on it when it is
+// valid.
+func ParseTask(path string, data []byte, at *store.Entry, checks ...Check) (*TaskFile, error) {
 	f := &TaskFile{Source: data}
 	front, body, err := manifest.SplitTask(data)
 	if err != nil {
@@ -48,7 +51,10 @@ func ParseTask(path string, data []byte, at *store.Entry) (*TaskFile, error) {
 	}
 	first := 1 + bytes.Count(data[:len(data)-len(body)], []byte("\n"))
 	errs := f.read(front, body, first, at)
-	return f, src.report(append(named(path, f.Doc != nil && f.Doc.SHA == nil), errs...))
+	if err := src.report(append(named(path, f.Doc != nil && f.Doc.SHA == nil), errs...)); err != nil {
+		return f, err
+	}
+	return f, run(checks, path, f.Doc.SHA)
 }
 
 func (f *TaskFile) read(front []byte, body string, first int, at *store.Entry) []error {
@@ -81,7 +87,11 @@ func (f *TaskFile) read(front []byte, body string, first int, at *store.Entry) [
 	return errs
 }
 
-var ErrUnsealedVersion = errors.New("an unsealed document in an awf scope is a draft, name it draft or seal it")
+var (
+	ErrUnsealedVersion = errors.New("an unsealed document in an awf scope is a draft, name it draft or seal it")
+	ErrSealedDraft     = errors.New("a draft in an awf scope is never sealed, set sha to null")
+	ErrUnsealed        = errors.New("not sealed")
+)
 
 func named(path string, unsealed bool) []error {
 	versioned, err := store.CheckFileName(path)
@@ -90,6 +100,37 @@ func named(path string, unsealed bool) []error {
 		return []error{err}
 	case versioned && unsealed:
 		return []error{onValue("sha", ErrUnsealedVersion)}
+	case !unsealed && store.IsDraft(path) && store.InScope(path):
+		return []error{onValue("sha", ErrSealedDraft)}
+	}
+	return nil
+}
+
+// Check is a further requirement on a valid document, given its path and sha.
+type Check func(path string, sha *string) error
+
+var (
+	// RequireSealed requires a sealed document.
+	RequireSealed Check = func(path string, sha *string) error {
+		if sha == nil {
+			return fmt.Errorf("%s: %w", path, ErrUnsealed)
+		}
+		return nil
+	}
+	// RequireSealable requires a document that is not sealed yet.
+	RequireSealable Check = func(path string, sha *string) error {
+		if sha != nil {
+			return fmt.Errorf("%s: %w", path, seal.ErrSealed)
+		}
+		return nil
+	}
+)
+
+func run(checks []Check, path string, sha *string) error {
+	for _, c := range checks {
+		if err := c(path, sha); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -108,17 +149,19 @@ func inlineSeals(doc *manifest.Workflow) []error {
 	return errs
 }
 
-func ReadWorkflow(path string, s *store.Store, at *store.Entry) (*WorkflowFile, error) {
+func ReadWorkflow(path string, s *store.Store, at *store.Entry, checks ...Check) (*WorkflowFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return ParseWorkflow(path, data, s, at, nil)
+	return ParseWorkflow(path, data, s, at, nil, checks...)
 }
 
 type ReadFunc func(path string) ([]byte, error)
 
-func ParseWorkflow(path string, data []byte, s *store.Store, at *store.Entry, read ReadFunc) (*WorkflowFile, error) {
+// ParseWorkflow validates a workflow document, then runs checks on it when it
+// is valid.
+func ParseWorkflow(path string, data []byte, s *store.Store, at *store.Entry, read ReadFunc, checks ...Check) (*WorkflowFile, error) {
 	f := &WorkflowFile{Source: data}
 	src, err := parse(path, data)
 	if err != nil {
@@ -130,7 +173,10 @@ func ParseWorkflow(path string, data []byte, s *store.Store, at *store.Entry, re
 	if f.Compiled != nil {
 		f.Warnings = src.warnings(f.Compiled.Warnings())
 	}
-	return f, src.report(errs)
+	if err := src.report(errs); err != nil {
+		return f, err
+	}
+	return f, run(checks, path, f.Doc.SHA)
 }
 
 func (f *WorkflowFile) Position(path ...string) (int, int) {

@@ -91,21 +91,25 @@ func (w *Workflow) Warnings() []error {
 	return out
 }
 
-func (w *Workflow) UnusedArtifacts() []Artifact {
-	used := make(map[string]bool)
+// UnusedArtifacts lists the workflow's declarations that no task or tool
+// holds.
+func (w *Workflow) UnusedArtifacts() []*Artifact {
+	used := make(map[*Artifact]bool)
 	for _, s := range w.States {
 		for _, a := range s.Task.Artifacts {
-			used[a.Name] = true
+			used[a] = true
 		}
 	}
 	for _, srv := range w.Servers {
-		for _, a := range srv.Artifacts {
-			used[a.Name] = true
+		for _, t := range srv.Tools {
+			for _, a := range t.Artifacts {
+				used[a] = true
+			}
 		}
 	}
-	var out []Artifact
+	var out []*Artifact
 	for _, a := range w.Artifacts {
-		if !used[a.Name] {
+		if !used[a] {
 			out = append(out, a)
 		}
 	}

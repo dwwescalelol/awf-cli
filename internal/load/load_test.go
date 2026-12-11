@@ -61,7 +61,9 @@ func TestArtifacts(t *testing.T) {
 	}
 	got := make(map[string][]awf.Artifact)
 	for _, s := range f.Compiled.States {
-		got[s.Task.Name] = s.Task.Artifacts
+		for _, m := range s.Task.Made() {
+			got[s.Task.Name] = append(got[s.Task.Name], *m.Artifact)
+		}
 	}
 	want := map[string][]awf.Artifact{
 		"commit": {{Name: "commit", Placement: "End the message with the tag."}},
@@ -71,6 +73,10 @@ func TestArtifacts(t *testing.T) {
 		if !slices.Equal(got[name], w) {
 			t.Errorf("%s: got %+v, want %+v", name, got[name], w)
 		}
+	}
+	declared := f.Compiled.Artifacts[0]
+	if a := f.Compiled.States[0].Task.Artifacts[0]; a != declared {
+		t.Errorf("commit: got %p, want the workflow's declaration %p", a, declared)
 	}
 	check(t, f.Warnings, []located{{file: "artifacts.yaml", line: 34, col: 3, want: awf.ErrUnused}})
 }
@@ -210,7 +216,7 @@ func TestPRReviewExample(t *testing.T) {
 			gather = s.Task
 		}
 	}
-	if gather == nil || len(gather.Uses) != 3 || gather.Uses[0].String() != "github/get_pull_request" || gather.Uses[2].Tool != "" {
+	if gather == nil || len(gather.Uses) != 3 || gather.Uses[0].String() != "github/get_pull_request" || gather.Uses[2].Tool != nil {
 		t.Fatalf("gather uses: got %+v", gather)
 	}
 	files := gather.Uses[2].Server

@@ -22,6 +22,7 @@ var (
 	ErrNotSchema      = errors.New("not a JSON Schema object")
 	ErrNotOutcome     = errors.New("not an outcome name")
 	ErrNotString      = errors.New("not a string")
+	ErrNotArtifactUse = errors.New("not a placement or true")
 )
 
 type Workflow struct {
@@ -40,6 +41,7 @@ type Workflow struct {
 	Orchestration   Orchestration        `yaml:"orchestration"`
 	Tasks           Tasks                `yaml:"tasks"`
 	MCP             map[string]MCPServer `yaml:"mcp,omitempty"`
+	Artifacts       StringMap            `yaml:"artifacts,omitempty"`
 	Extensions      Extensions           `yaml:"-"`
 }
 
@@ -157,6 +159,7 @@ type Task struct {
 	License         string          `yaml:"license,omitempty"`
 	Input           map[string]any  `yaml:"input,omitempty"`
 	Output          Output          `yaml:"output,omitempty"`
+	Artifacts       ArtifactUses    `yaml:"artifacts,omitempty"`
 	Model           Models          `yaml:"model,omitempty"`
 	Effort          Effort          `yaml:"effort,omitempty"`
 	MaxTurns        int             `yaml:"max-turns,omitempty"`
@@ -197,18 +200,19 @@ func (o Outcomes) Names() []string {
 // command or package, args and env. An http or sse server takes url, headers
 // and oauth.
 type MCPServer struct {
-	Type       string     `yaml:"type"`
-	Command    string     `yaml:"command,omitempty"`
-	Package    *Package   `yaml:"package,omitempty"`
-	Args       []string   `yaml:"args,omitempty"`
-	Env        StringMap  `yaml:"env,omitempty"`
-	URL        string     `yaml:"url,omitempty"`
-	Headers    StringMap  `yaml:"headers,omitempty"`
-	OAuth      *OAuth     `yaml:"oauth,omitempty"`
-	Allow      *MCPTools  `yaml:"allow,omitempty"`
-	Deny       []string   `yaml:"deny,omitempty"`
-	Timeout    int        `yaml:"timeout,omitempty"`
-	Extensions Extensions `yaml:"-"`
+	Type       string        `yaml:"type"`
+	Command    string        `yaml:"command,omitempty"`
+	Package    *Package      `yaml:"package,omitempty"`
+	Args       []string      `yaml:"args,omitempty"`
+	Env        StringMap     `yaml:"env,omitempty"`
+	URL        string        `yaml:"url,omitempty"`
+	Headers    StringMap     `yaml:"headers,omitempty"`
+	OAuth      *OAuth        `yaml:"oauth,omitempty"`
+	Allow      *MCPTools     `yaml:"allow,omitempty"`
+	Deny       []string      `yaml:"deny,omitempty"`
+	Timeout    int           `yaml:"timeout,omitempty"`
+	Artifacts  ToolArtifacts `yaml:"artifacts,omitempty"`
+	Extensions Extensions    `yaml:"-"`
 }
 
 // Package is a published package that provides a stdio server.
@@ -230,6 +234,21 @@ type OAuth struct {
 
 // StringMap is an object of strings, in the order its members are written.
 type StringMap []KeyValue
+
+type ArtifactUses []ArtifactUse
+
+type ArtifactUse struct {
+	Name      string
+	Placement string
+	Workflow  bool
+}
+
+type ToolArtifacts []ToolArtifact
+
+type ToolArtifact struct {
+	Tool      string
+	Artifacts ArtifactUses
+}
 
 type KeyValue struct {
 	Key   string
@@ -624,6 +643,83 @@ func (m StringMap) MarshalYAML() (any, error) {
 	items := make(yaml.MapSlice, 0, len(m))
 	for _, kv := range m {
 		items = append(items, yaml.MapItem{Key: kv.Key, Value: kv.Value})
+	}
+	return items, nil
+}
+
+func (u *ArtifactUses) UnmarshalYAML(data []byte) error {
+	var items yaml.MapSlice
+	if err := yaml.UnmarshalWithOptions(data, &items, yaml.UseOrderedMap()); err != nil {
+		return err
+	}
+	out, err := artifactUses(items)
+	*u = out
+	return err
+}
+
+func artifactUses(items yaml.MapSlice) (ArtifactUses, error) {
+	out := make(ArtifactUses, 0, len(items))
+	for _, item := range items {
+		name, ok := item.Key.(string)
+		if !ok {
+			return nil, fmt.Errorf("key %v: %w", item.Key, ErrNotString)
+		}
+		switch v := item.Value.(type) {
+		case string:
+			out = append(out, ArtifactUse{Name: name, Placement: v})
+		case bool:
+			if !v {
+				return nil, fmt.Errorf("%s false: %w", name, ErrNotArtifactUse)
+			}
+			out = append(out, ArtifactUse{Name: name, Workflow: true})
+		default:
+			return nil, fmt.Errorf("%s %T: %w", name, item.Value, ErrNotArtifactUse)
+		}
+	}
+	return out, nil
+}
+
+func (u ArtifactUses) MarshalYAML() (any, error) {
+	items := make(yaml.MapSlice, 0, len(u))
+	for _, a := range u {
+		var value any = a.Placement
+		if a.Workflow {
+			value = true
+		}
+		items = append(items, yaml.MapItem{Key: a.Name, Value: value})
+	}
+	return items, nil
+}
+
+func (t *ToolArtifacts) UnmarshalYAML(data []byte) error {
+	var items yaml.MapSlice
+	if err := yaml.UnmarshalWithOptions(data, &items, yaml.UseOrderedMap()); err != nil {
+		return err
+	}
+	out := make(ToolArtifacts, 0, len(items))
+	for _, item := range items {
+		tool, ok := item.Key.(string)
+		if !ok {
+			return fmt.Errorf("key %v: %w", item.Key, ErrNotString)
+		}
+		uses, ok := item.Value.(yaml.MapSlice)
+		if !ok {
+			return fmt.Errorf("%s %T: %w", tool, item.Value, ErrNotArtifactUse)
+		}
+		artifacts, err := artifactUses(uses)
+		if err != nil {
+			return fmt.Errorf("%s: %w", tool, err)
+		}
+		out = append(out, ToolArtifact{Tool: tool, Artifacts: artifacts})
+	}
+	*t = out
+	return nil
+}
+
+func (t ToolArtifacts) MarshalYAML() (any, error) {
+	items := make(yaml.MapSlice, 0, len(t))
+	for _, ta := range t {
+		items = append(items, yaml.MapItem{Key: ta.Tool, Value: ta.Artifacts})
 	}
 	return items, nil
 }

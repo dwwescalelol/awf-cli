@@ -160,6 +160,8 @@ func (src *source) problem(err error, warning bool) *Problem {
 		p.Line, p.Column = src.position(e.Path, false)
 	case *awf.StateError:
 		p.Line, p.Column = src.position([]string{"orchestration", e.State}, false)
+	case *awf.ArtifactError:
+		p.Line, p.Column = src.position([]string{"artifacts", e.Artifact}, false)
 	case yaml.Error:
 		if tk := e.GetToken(); tk != nil && tk.Position != nil {
 			p.Line, p.Column = tk.Position.Line, tk.Position.Column

@@ -16,6 +16,7 @@
   --rule: #dbe0e7;
   --accent: #3043c4;
   --accent-soft: #e7eafc;
+  --type: #0c7a64;
   --edge: #7b8594;
   --dot: #cfd5de;
   --warn: #8a5300;
@@ -37,6 +38,7 @@
     --rule: #28303a;
     --accent: #95a3ff;
     --accent-soft: #202848;
+    --type: #5cceb0;
     --edge: #6f7a88;
     --dot: #242c36;
     --warn: #f1b85a;
@@ -56,6 +58,7 @@
   --rule: #28303a;
   --accent: #95a3ff;
   --accent-soft: #202848;
+  --type: #5cceb0;
   --edge: #6f7a88;
   --dot: #242c36;
   --warn: #f1b85a;
@@ -176,6 +179,8 @@ aside.graph {
 aside.graph .legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 4px 10px 8px; font-size: 12px; color: var(--muted); }
 aside.graph .legend span { display: inline-flex; align-items: center; gap: 6px; }
 aside.graph .legend svg { flex: none; }
+aside.graph .legend .lg-server rect { fill: none; stroke: var(--type); stroke-width: 1.2; }
+aside.graph .legend .lg-artifact path { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.2; stroke-linejoin: round; }
 .fsm { display: block; max-width: 100%; height: auto; font-family: var(--mono); }
 .fsm .box { fill: var(--surface); stroke: var(--ink-2); stroke-width: 1.3; transition: fill .15s, stroke .15s; }
 .fsm .inner { fill: none; stroke: var(--ink-2); stroke-width: 1; }
@@ -190,8 +195,16 @@ aside.graph .legend svg { flex: none; }
 .fsm .edge { fill: none; stroke: var(--edge); stroke-width: 1.4; transition: stroke .15s; }
 .fsm .edge.lit { stroke: var(--accent); stroke-width: 1.8; }
 .fsm .arrowhead { fill: var(--edge); }
+.fsm .arrowhead.lit { fill: var(--accent); }
+.fsm .arrowhead.calls { fill: var(--type); }
+.fsm .arrowhead.creates { fill: var(--accent); }
+.fsm .edge.resume { stroke-dasharray: 5 3; }
+.fsm .badge { pointer-events: none; }
+.fsm .badge.server rect { fill: none; stroke: var(--type); stroke-width: 1.2; }
+.fsm .badge.artifact path { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.2; stroke-linejoin: round; }
+.fsm .node.unreached .badge { opacity: .6; }
 .fsm .entry { fill: var(--ink); }
-.fsm .label { font-size: 11.5px; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.fsm .label { cursor: default; font-size: 11.5px; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
 .fsm .label .outcome { fill: var(--ink); font-weight: 600; }
 .fsm .label .policy { fill: var(--muted); font-size: 10.5px; }
 
@@ -204,63 +217,237 @@ button.toggle {
 }
 section + section { margin-top: 44px; }
 
-.tasks { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; }
-details.task { border-top: 1px solid var(--rule); scroll-margin-top: 16px; }
-details.task:first-child { border-top: 0; }
-details.task > summary {
+.tasks, .panels { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; }
+details.task, details.server { border-top: 1px solid var(--rule); scroll-margin-top: 16px; }
+details.task:first-child, details.server:first-child { border-top: 0; }
+details.task > summary, details.server > summary {
   list-style: none; cursor: pointer; display: grid;
   grid-template-columns: 14px minmax(0, max-content) minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline;
-  padding: 14px 18px; border-left: 3px solid transparent;
+  padding: 14px 18px;
 }
-details.task > summary::-webkit-details-marker { display: none; }
-details.task > summary::before {
+details.task > summary::-webkit-details-marker, details.server > summary::-webkit-details-marker { display: none; }
+details.task > summary::before, details.server > summary::before {
   content: ""; width: 7px; height: 7px; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted);
   transform: translateY(-2px) rotate(-45deg); transition: transform .15s; justify-self: center;
 }
-details.task[open] > summary::before { transform: translateY(-4px) rotate(45deg); }
-details.task.current > summary { border-left-color: var(--accent); background: var(--sunken); }
-.task .name { font: 600 15px var(--mono); overflow-wrap: anywhere; }
+details.task[open] > summary::before, details.server[open] > summary::before { transform: translateY(-4px) rotate(45deg); }
+details.task.current > summary { background: var(--sunken); }
+.task .name, .server .name { font: 600 15px var(--mono); overflow-wrap: anywhere; }
 .task .name .v { font-weight: 400; color: var(--muted); margin-left: 8px; font-size: 13px; }
-.task .brief { color: var(--muted); font-size: 14px; min-width: 0; }
-.tags { display: flex; gap: 6px; }
+.task .brief, .server .brief { color: var(--muted); font-size: 14px; min-width: 0; }
+.tags { display: flex; align-items: center; align-self: center; gap: 6px; }
 .tag { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 5px; background: var(--sunken); color: var(--muted); border: 1px solid var(--rule); white-space: nowrap; }
 .tag.start, .tag.end, .tag.sealed { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .tag.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 
-.task-body { padding: 4px 18px 22px 47px; }
-.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 20px; margin: 0 0 18px; font-size: 13.5px; }
-.facts dt { color: var(--muted); }
-.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.task-body { padding: 6px 18px 26px 44px; display: grid; gap: 26px; }
+.task-body > *, .reach > * { min-width: 0; margin: 0; }
+.section-label {
+  margin: 0 0 8px; font: 600 12.5px/1.3 var(--sans); color: var(--muted);
+}
+.section-label .n { font-weight: 500; margin-left: 6px; letter-spacing: 0; }
+
+.facts { display: flex; flex-wrap: wrap; gap: 10px 36px; margin: 0; font-size: 13.5px; }
+.facts > div { min-width: 0; }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 1px 0 0; min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); }
+.facts dd code { font-size: 13px; }
+.facts ol.chain { padding-left: 2.4ch; font-size: 13px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { font: 12.5px var(--mono); padding: 1px 7px; border-radius: 5px; border: 1px solid var(--rule); }
-ul.next { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-ul.next li { font-family: var(--mono); font-size: 13px; }
-ul.next .on { display: inline-block; min-width: 5ch; font-weight: 600; }
-ul.next .arrow { color: var(--muted); margin: 0 6px; }
-ul.next .policy { color: var(--muted); font-family: var(--sans); font-size: 12.5px; margin-left: 8px; }
-.io { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0 0 18px; }
-.io h3, .prose-head { font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+.chip { font: 12.5px var(--mono); padding: 2px 9px; border-radius: 999px; background: var(--sunken); border: 1px solid var(--rule); color: var(--ink); text-decoration: none; }
+a.chip:hover { border-color: var(--accent); color: var(--accent); }
+.tag.creates { color: var(--accent); background: transparent; border-color: var(--accent-soft); }
+
+.prompt-panel { background: var(--sunken); border-radius: 12px; padding: 18px 22px 20px; }
+.prompt-part + .prompt-part { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.part { margin: 0 0 8px; font: 600 12px var(--sans); color: var(--muted); }
+.prompt-part.system .prose { color: var(--ink-2); }
+a.param { text-decoration: none; }
+a.param:hover { text-decoration: underline; }
+.fields li:target > .frow, .fields li.flash > .frow, .fields li.flash > details > .frow { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+.fields li[id] { scroll-margin-top: 80px; }
+.param { font-family: var(--mono); font-size: .88em; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+
+ul.rows, ul.fields { list-style: none; margin: 0; padding: 0; }
+ul.rows > li { border-top: 1px solid var(--rule); }
+ul.rows > li:last-child { border-bottom: 1px solid var(--rule); }
+.rhead {
+  display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 2px 12px; align-items: center;
+  padding: 11px 4px; list-style: none;
+}
+details.row > summary { cursor: pointer; border-radius: 6px; }
+details.row > summary:hover { background: var(--sunken); }
+.rhead::-webkit-details-marker, .frow::-webkit-details-marker { display: none; }
+.rhead::before, .frow::before { content: ""; justify-self: center; }
+details.row > .rhead::before, details.field > .frow::before {
+  width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .15s;
+}
+details.row[open] > .rhead::before, details.field[open] > .frow::before { transform: translateY(-2px) rotate(45deg); }
+.rmain { min-width: 0; display: grid; gap: 1px; }
+.rline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; font: 13px var(--mono); }
+.rline .arrow { color: var(--muted); margin: 0 6px; }
+.rline > .arrow:first-child { margin-left: 0; }
+.rline a { text-decoration: none; }
+.rline a:hover { text-decoration: underline; }
+.rline .policy { color: var(--muted); font-family: var(--sans); font-size: 12.5px; margin-left: 8px; }
+.rline .tag { margin-left: 10px; font-family: var(--sans); }
+.rline > .tag:first-child { margin-left: 0; }
+.rtitle { font: 13px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.rsub { font: 12.5px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rsub.plain { font-family: var(--sans); }
+.rtitle.plain { font-family: var(--sans); color: var(--muted); }
+.rbody { padding: 0 4px 14px 26px; }
+
+.tree { max-height: 28rem; overflow: auto; font-size: 13px; }
+.tree-head { margin: 0 0 6px; color: var(--ink-2); font-size: 13px; }
+.tree-head code { color: var(--type); margin-right: 8px; }
+ul.fields ul.fields { padding-left: 20px; }
+.frow { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 8px; align-items: baseline; padding: 6px 0; list-style: none; }
+details.field > summary { cursor: pointer; }
+details.field > summary:hover .fname { color: var(--accent); }
+.frow > * { grid-column: 2; }
+.fhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+.fname { font: 600 13px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.ftype { font: 12.5px var(--mono); color: var(--type); }
+.optq { color: var(--muted); font-weight: 400; }
+.fdesc { display: block; margin-top: 2px; color: var(--ink-2); font-size: 13px; max-width: 68ch; }
+.fnotes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.fnotes code { font-size: 11.5px; padding: 1px 6px; border-radius: 4px; background: var(--sunken); color: var(--ink-2); }
+.fnotes .sep { width: 10px; }
+.tree > .frow { padding-top: 0; }
+
+.reach { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 22px 36px; }
+ul.artifacts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.artifact-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.artifact-name { font: 600 13px var(--mono); }
+.artifacts .source { font-size: 12px; color: var(--muted); }
+.artifacts .placement { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-2); }
+.none { color: var(--muted); font-size: 13.5px; }
 pre { margin: 0; padding: 10px 12px; background: var(--sunken); border: 1px solid var(--rule); border-radius: 8px; font-size: 12.5px; line-height: 1.5; overflow-x: auto; }
 
-.prose { border-left: 2px solid var(--rule); padding-left: 16px; max-width: 72ch; }
-.prose.system { margin-bottom: 18px; border-left-color: var(--accent-soft); }
+.prose { max-width: 72ch; font-size: 15px; }
 .prose > :first-child { margin-top: 0; }
 .prose > :last-child { margin-bottom: 0; }
 .prose h1 { font-size: 17px; margin: 0 0 8px; }
 .prose h2 { font-size: 15.5px; margin: 18px 0 6px; }
 .prose h3 { font-size: 14.5px; margin: 16px 0 6px; }
 .prose p, .prose ul, .prose ol { margin: 0 0 10px; }
-.prose code { font-size: .9em; background: var(--sunken); border: 1px solid var(--rule); border-radius: 4px; padding: 0 4px; }
+.prose code { font-size: .9em; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0 4px; }
+.prose pre { background: var(--surface); }
 .prose pre code { background: none; border: 0; padding: 0; }
 .prose table { border-collapse: collapse; font-size: 13.5px; }
 .prose th, .prose td { border: 1px solid var(--rule); padding: 4px 8px; text-align: left; }
 
-table.servers { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; font-size: 13.5px; }
-table.servers th { text-align: left; font-weight: 600; color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--rule); background: var(--sunken); }
-table.servers td { padding: 10px 14px; border-top: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; }
-table.servers tr:first-child td { border-top: 0; }
-table.servers td:first-child { font-family: var(--mono); font-weight: 600; }
-.servers-wrap { overflow-x: auto; }
+details.server { scroll-margin-top: 16px; }
+details.server > summary:hover { background: var(--sunken); }
+details.server:target > summary, details.server.flash > summary { animation: flash 1.6s ease-out; }
+.server .brief { font: 12.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server .muted { color: var(--muted); font-size: 12.5px; }
+.server .hash { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.argv { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.facts.stack { flex-direction: column; gap: 8px; }
+.allows { margin: 0 0 8px; font-size: 13.5px; color: var(--ink-2); }
+ul.secrets { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+ul.secrets li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sname { font: 600 13px var(--mono); }
+.ref { font: 12px var(--mono); color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 5px; }
+ul.secrets .policy { color: var(--muted); font-size: 12px; }
+
+table.tools, table.values, table.artifact-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table-wrap { overflow-x: auto; }
+table.tools th, table.values th, table.artifact-table th { text-align: left; font: 600 12px var(--sans); color: var(--muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rule); }
+table.tools td, table.values td, table.artifact-table td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); vertical-align: baseline; color: var(--ink-2); }
+table.tools td code, table.tools td a, table.artifact-table td .chip { white-space: nowrap; }
+table.tools tr:last-child td, table.values tr:last-child td, table.artifact-table tr:last-child td { border-bottom: 0; }
+table.tools td a, table.artifact-table td a:not(.chip) { text-decoration: none; font-family: var(--mono); }
+table.tools tr.denied code { color: var(--muted); text-decoration: line-through; }
+table.tools .none, table.artifact-table .none { font-size: 12.5px; }
+table.values, table.artifact-table { margin: 0; }
+.panels > .table-wrap { padding: 6px 18px; }
+table.values tr { scroll-margin-top: 80px; }
+table.values tr.flash td { animation: flash 1.6s ease-out; }
+table.values td:first-child, table.artifact-table td:first-child { white-space: nowrap; }
+table.artifact-table tr:target td, table.artifact-table tr.flash td { animation: flash 1.6s ease-out; }
+table.artifact-table tr { scroll-margin-top: 80px; }
+table.artifact-table td .chip { margin: 0 6px 4px 0; display: inline-block; }
+a.chip.tool { color: var(--type); }
+a.artifact-name { text-decoration: none; }
+a.artifact-name:hover { text-decoration: underline; }
+aside.graph { position: sticky; }
+aside.graph .graph-head { display: flex; align-items: flex-start; gap: 8px; }
+aside.graph .graph-head .legend { flex: 1; min-width: 0; }
+aside.graph .expand {
+  flex: none; margin: 2px 2px 0 0; display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
+  font: 500 12px var(--sans); color: var(--ink-2); background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; cursor: pointer;
+}
+aside.graph .expand:hover { color: var(--accent); border-color: var(--accent); }
+aside.graph .expand path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.full .fsm .node, .full .fsm .res { cursor: default; }
+.fsm .hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: default; }
+.full .fsm .edge.lit { stroke-width: 2; }
+.tip {
+  position: fixed; z-index: 5; max-width: 420px; padding: 8px 11px; pointer-events: none;
+  background: var(--surface); color: var(--ink-2); border: 1px solid var(--rule); border-radius: 8px;
+  box-shadow: 0 12px 32px -12px rgba(15, 23, 42, .35); font-size: 12.5px; line-height: 1.45;
+}
+.tip[hidden] { display: none; }
+.tip strong { display: block; font: 600 13px var(--mono); color: var(--ink); }
+.tip .desc { display: block; margin-top: 2px; color: var(--ink-2); }
+.tip .meta { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.tip code.desc { display: block; margin-top: 6px; padding: 4px 7px; border-radius: 5px; background: color-mix(in srgb, var(--type) 10%, var(--surface)); color: var(--type); font: 12px var(--mono); word-break: break-all; }
+.tip .rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 12px; }
+.tip .rows .k { color: var(--muted); }
+.tip .rows .v { color: var(--ink-2); font-family: var(--mono); word-break: break-word; }
+.tip .rows .v .chip { display: inline-block; margin: 0 4px 3px 0; padding: 0 6px; border: 1px solid var(--rule); border-radius: 999px; }
+.tip .made { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.tip .made .use { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tip .made .tool { padding: 1px 8px; border: 1px solid color-mix(in srgb, var(--type) 45%, transparent); border-radius: 5px; background: color-mix(in srgb, var(--type) 12%, transparent); color: var(--type); font: 12px var(--mono); }
+.tip .made .via { color: var(--muted); font-size: 12px; }
+.tip .made .art { padding: 1px 14px 1px 8px; background: var(--accent-soft); color: var(--accent); font: 600 11.5px var(--mono); clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 0 100%); }
+.tip .made .own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; padding-top: 6px; border-top: 1px dashed var(--rule); }
+.tip .made .own .k { color: var(--muted); font-size: 11.5px; }
+.tip .on { display: inline-block; margin-top: 5px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 600 11.5px var(--mono); }
+.tip .fields { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--rule); font: 12px var(--mono); }
+.tip .fields .name { color: var(--ink); }
+.tip .fields .name.opt { color: var(--muted); }
+.tip .fields .name.opt::after { content: "?"; }
+.tip .fields .type { color: var(--type); }
+dialog.full { width: calc(100vw - 32px); height: calc(100vh - 32px); max-width: none; max-height: none; padding: 0; border: 1px solid var(--rule); border-radius: 12px; background-color: var(--surface); color: var(--ink); background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 14px 14px; }
+dialog.full::backdrop { background: rgba(8, 11, 16, .62); }
+dialog.full[open] { display: flex; flex-direction: column; }
+.full-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--rule); background: var(--surface); }
+.full-head .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.full-head .legend span { display: inline-flex; align-items: center; gap: 6px; }
+.full-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 16px; cursor: grab; user-select: none; }
+.full-body.dragging, .full-body.dragging * { cursor: grabbing !important; }
+.full-body .fsm { max-width: none; margin: 0 auto; }
+.lg-calls { stroke: var(--type); stroke-width: 1.4; stroke-dasharray: 3 3; fill: none; }
+.lg-creates { stroke: var(--accent); stroke-width: 1.4; fill: none; }
+.lg-tool { fill: none; stroke: var(--type); }
+.lg-art { fill: var(--accent-soft); stroke: var(--accent); }
+.fsm .link { fill: none; stroke-width: 1.4; opacity: .45; transition: opacity .15s; pointer-events: none; }
+.fsm .link.lit { opacity: 1; stroke-width: 1.8; }
+.fsm .res.lit .box { stroke-width: 2.2; }
+.fsm.focus .node, .fsm.focus .res, .fsm.focus .edge, .fsm.focus .link { transition: opacity .15s; }
+.fsm.focus .node:not(.lit), .fsm.focus .res:not(.lit) { opacity: .3; }
+.fsm.focus .edge:not(.lit) { opacity: .15; }
+.fsm.focus .link:not(.lit) { opacity: .08; }
+.fsm .node.lit .box { stroke: var(--accent); stroke-width: 1.8; }
+.fsm .node.hover .box { fill: var(--accent-soft); stroke-width: 2.2; }
+.fsm .link.calls { stroke: var(--type); stroke-dasharray: 4 3; }
+.fsm .link.creates { stroke: var(--accent); stroke-width: 1.6; }
+.fsm .res .box { stroke-width: 1.2; }
+.fsm .res.tool .box { fill: var(--surface); stroke: var(--type); stroke-width: 1.4; }
+.fsm .res.tool.denied .box { fill: var(--bad-soft); stroke: var(--bad); stroke-opacity: .7; }
+.fsm .res.tool.denied text { fill: var(--bad); text-decoration: line-through; }
+.fsm .res.server .box { fill: color-mix(in srgb, var(--type) 6%, var(--surface)); stroke: var(--type); stroke-opacity: .55; stroke-width: 1.2; stroke-dasharray: 2 3; }
+.fsm .res.server text { font: 600 11px var(--mono); letter-spacing: .04em; fill: var(--muted); }
+.fsm .link.holds { display: none; }
+.fsm .res.artifact .box { fill: var(--accent-soft); stroke: var(--accent); }
+.fsm .res text { font-size: 12px; fill: var(--ink); pointer-events: none; }
+.fsm .res:hover .box { stroke-width: 2; }
 
 details.source > summary { cursor: pointer; color: var(--accent); font-size: 14px; font-weight: 500; }
 details.source pre { margin-top: 12px; max-height: 70vh; }
@@ -271,11 +458,14 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
   .bar-inner, header.doc { padding-left: 16px; padding-right: 16px; }
   .bar .scope-label { display: none; }
   .layout { grid-template-columns: minmax(0, 1fr); padding: 0 16px 48px; gap: 24px; }
-  aside.graph { position: static; max-height: none; max-width: none; }
+  aside.graph { position: relative; max-height: none; max-width: none; }
   aside.graph .fsm { margin: 0 auto; }
-  details.task > summary { grid-template-columns: 14px minmax(0, 1fr) auto; padding: 12px 14px; }
-  details.task > summary .brief { grid-column: 2 / -1; }
-  .task-body { padding: 4px 14px 20px 14px; }
+  details.task > summary, details.server > summary { grid-template-columns: 14px minmax(0, 1fr) auto; padding: 12px 14px; }
+  details.task > summary .brief, details.server > summary .brief { grid-column: 2 / -1; }
+  .task-body { padding: 4px 14px 22px 14px; gap: 22px; }
+  .prompt-panel { padding: 14px 14px 16px; }
+  .rbody { padding-left: 4px; }
+  .panels > .table-wrap { padding: 4px 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
@@ -325,12 +515,31 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
 <div class="layout{{if not .Graph}} single{{end}}">
   {{if .Graph}}
   <aside class="graph" aria-label="Orchestration">
+    <div class="graph-head">
     <div class="legend">
       <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>start</span>
       <span><svg width="16" height="12" aria-hidden="true"><rect x=".5" y=".5" width="15" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="3" y="3" width="10" height="6" rx="1.5" fill="none" stroke="currentColor"/></svg>terminal</span>
+      {{if .Legend.Uses}}<span><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true" class="lg-server"><rect x="-5" y="-5.5" width="10" height="4.5" rx="1.2"/><rect x="-5" y="1" width="10" height="4.5" rx="1.2"/></svg>calls MCP</span>{{end}}
+      {{if .Legend.Artifacts}}<span><svg width="12" height="12" viewBox="-6 -6 12 12" aria-hidden="true" class="lg-artifact"><path d="M-5,-4 H1.5 L5.5,0 L1.5,4 H-5 Z"/></svg>creates artifact</span>{{end}}
+      {{if .Legend.Resume}}<span><svg width="22" height="10" aria-hidden="true"><path d="M1,5 H21" stroke="currentColor" stroke-width="1.4" stroke-dasharray="5 3"/></svg>resumes session</span>{{end}}
+    </div>
+    <button class="expand" type="button" data-expand-graph aria-label="Expand graph"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5,1.5 H10.5 V4.5 M10.5,1.5 L7,5 M4.5,10.5 H1.5 V7.5 M1.5,10.5 L5,7"/></svg>Expand</button>
     </div>
     {{.Graph}}
   </aside>
+  <dialog class="full" data-full aria-label="Expanded graph">
+    <div class="full-head">
+      <div class="legend">
+        <span><svg width="22" height="10" aria-hidden="true"><path d="M1,5 H21" class="lg-calls"/></svg>calls</span>
+        <span><svg width="22" height="10" aria-hidden="true"><path d="M1,5 H21" class="lg-creates"/></svg>creates</span>
+        <span><svg width="16" height="12" aria-hidden="true"><rect x=".5" y=".5" width="15" height="11" rx="3" class="lg-tool"/></svg>tool</span>
+        <span><svg width="16" height="12" aria-hidden="true"><path d="M.5,.5 H10 L15.5,6 L10,11.5 H.5 Z" class="lg-art"/></svg>artifact</span>
+      </div>
+      <button class="toggle" type="button" data-close-full>Close</button>
+    </div>
+    <div class="full-body">{{.Full}}</div>
+    <div class="tip" data-tip-box hidden></div>
+  </dialog>
   {{end}}
 
   <main>
@@ -342,49 +551,83 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
       </div>
       <div class="tasks">
         {{range .Tasks}}
-        <details class="task" id="task-{{.Name}}" data-task="{{.Name}}" open>
+        <details class="task" id="task-{{.Name}}" data-task="{{.Name}}">
           <summary>
             <span class="name">{{with .About.Icon}}<img class="icon" src="{{.}}" alt="">{{end}}{{.Name}}{{with .Version}}<span class="v">{{.}}</span>{{end}}</span>
             <span class="brief">{{.Summary}}</span>
             <span class="tags">
               {{if .Start}}<span class="tag start">start</span>{{end}}
+              {{with .Artifacts}}<span class="tag creates">tags {{len .}} artifact{{if gt (len .) 1}}s{{end}}</span>{{end}}
               {{with .SHA}}<span class="tag sealed" title="{{.}}">sealed</span>{{end}}
               {{if .Unreachable}}<span class="tag warn">unreachable</span>{{end}}
             </span>
           </summary>
           <div class="task-body">
+            {{if or .Models .Effort .MaxTurns .Timeout .About.License .About.ExternalVersion .About.Authors .About.Tags}}
             <dl class="facts">
-              {{with .Models}}<dt>Model{{if gt (len .) 1}} chain{{end}}</dt><dd>{{template "models" .}}</dd>{{end}}
-              {{with .Effort}}<dt>Effort</dt><dd>{{.}}</dd>{{end}}
-              {{with .MaxTurns}}<dt>Max turns</dt><dd>{{.}}</dd>{{end}}
-              {{with .Timeout}}<dt>Timeout</dt><dd>{{.}} per attempt</dd>{{end}}
-              {{if $.Graph}}
-              <dt>Next</dt>
-              <dd>
-                {{if .Next}}
-                <ul class="next">
-                  {{range .Next}}
-                  <li>{{if .On}}<span class="on">{{.On}}</span><span class="arrow">→</span>{{end}}<a href="#task-{{.To}}">{{.To}}</a>{{if or .Retries .Resume}}<span class="policy">{{with .Retries}}{{.}} retries{{end}}{{if and .Retries .Resume}}, {{end}}{{if .Resume}}resumes the session{{end}}</span>{{end}}</li>
+              {{with .Models}}<div><dt>Model{{if gt (len .) 1}} chain{{end}}</dt><dd>{{template "models" .}}</dd></div>{{end}}
+              {{with .Effort}}<div><dt>Effort</dt><dd>{{.}}</dd></div>{{end}}
+              {{with .MaxTurns}}<div><dt>Max turns</dt><dd>{{.}}</dd></div>{{end}}
+              {{with .Timeout}}<div><dt>Timeout</dt><dd><span class="param">{{.}}</span> per attempt</dd></div>{{end}}
+              {{with .About.License}}<div><dt>License</dt><dd>{{.}}</dd></div>{{end}}
+              {{with .About.ExternalVersion}}<div><dt>External version</dt><dd><code>{{.}}</code></dd></div>{{end}}
+              {{with .About.Authors}}<div><dt>Authors</dt><dd>{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</dd></div>{{end}}
+              {{with .About.Tags}}<div><dt>Tags</dt><dd class="chips">{{range .}}<span class="tag">{{.}}</span>{{end}}</dd></div>{{end}}
+            </dl>
+            {{end}}
+            {{with .Input}}
+            <section>
+              <h3 class="section-label">Input</h3>
+              <ul class="rows">
+                <li>{{if .Detail}}<details class="row"><summary class="rhead"><span class="rmain">{{template "gist" .}}</span></summary><div class="rbody">{{template "schema" .}}</div></details>{{else}}<div class="rhead"><span class="rmain">{{template "gist" .}}</span></div>{{end}}</li>
+              </ul>
+            </section>
+            {{else}}
+            <section>
+              <h3 class="section-label">Input</h3>
+              <ul class="rows"><li><div class="rhead"><span class="rmain"><span class="rline"><span class="ftype">any</span></span></span></div></li></ul>
+            </section>
+            {{end}}
+            {{if or .System .Body}}
+            <section class="prompt">
+              <h3 class="section-label">Prompt</h3>
+              <div class="prompt-panel">
+                {{if .System}}<div class="prompt-part system"><h4 class="part">System</h4><div class="prose">{{.System}}</div></div>{{end}}
+                {{if .Body}}<div class="prompt-part">{{if .System}}<h4 class="part">Body</h4>{{end}}<div class="prose">{{.Body}}</div></div>{{end}}
+              </div>
+            </section>
+            {{end}}
+            {{if .Results}}
+            <section>
+              <h3 class="section-label">Output{{if gt (len .Results) 1}}<span class="n">({{len .Results}} outcomes)</span>{{end}}</h3>
+              <ul class="rows">
+                {{range .Results}}
+                <li>{{if and .Schema .Schema.Detail}}<details class="row"><summary class="rhead">{{template "result" .}}</summary><div class="rbody">{{template "schema" .Schema}}</div></details>{{else}}<div class="rhead">{{template "result" .}}</div>{{end}}</li>
+                {{end}}
+              </ul>
+            </section>
+            {{end}}
+            {{if or .Uses .Artifacts}}
+            <div class="reach">
+              <section>
+                <h3 class="section-label">Tools</h3>
+                {{with .Uses}}<div class="chips">{{range .}}{{if $.Graph}}<a class="chip" href="#mcp-{{.Server}}">{{.Label}}</a>{{else}}<code class="chip">{{.Label}}</code>{{end}}{{end}}</div>{{else}}<span class="none">No tools</span>{{end}}
+              </section>
+              {{with .Artifacts}}
+              <section>
+                <h3 class="section-label">Artifacts</h3>
+                <ul class="artifacts">
+                  {{range .}}
+                  <li>
+                    <div class="artifact-head">{{if $.Graph}}<a class="artifact-name" href="#art-{{.Name}}">{{.Name}}</a>{{else}}<code class="artifact-name">{{.Name}}</code>{{end}}{{with .Tool}}<span class="source">from <code>{{.}}</code></span>{{end}}</div>
+                    <p class="placement">{{.Placement}}</p>
+                  </li>
                   {{end}}
                 </ul>
-                {{else}}<span class="tag end">terminal</span>{{end}}
-              </dd>
+              </section>
               {{end}}
-              {{with .Uses}}<dt>Tools</dt><dd class="chips">{{range .}}{{if $.Graph}}<a class="chip" href="#mcp-{{.Server}}">{{.Label}}</a>{{else}}<code class="chip">{{.Label}}</code>{{end}}{{end}}</dd>{{end}}
-              {{with .About.License}}<dt>License</dt><dd>{{.}}</dd>{{end}}
-              {{with .About.ExternalVersion}}<dt>External version</dt><dd><code>{{.}}</code></dd>{{end}}
-              {{with .About.Authors}}<dt>Authors</dt><dd>{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</dd>{{end}}
-              {{with .About.Tags}}<dt>Tags</dt><dd class="chips">{{range .}}<span class="tag">{{.}}</span>{{end}}</dd>{{end}}
-            </dl>
-            {{if or .Input .Output .Outcomes}}
-            <div class="io">
-              {{with .Input}}<div><h3>Input</h3><pre><code>{{.}}</code></pre></div>{{end}}
-              {{range .Outcomes}}<div><h3>Outcome <code>{{.Name}}</code></h3><pre><code>{{or .Schema "any result"}}</code></pre></div>{{end}}
-              {{with .Output}}<div><h3>Output</h3><pre><code>{{.}}</code></pre></div>{{end}}
             </div>
             {{end}}
-            {{if .System}}<h3 class="prose-head">System</h3><div class="prose system">{{.System}}</div>{{end}}
-            {{if .Body}}{{if .System}}<h3 class="prose-head">Body</h3>{{end}}<div class="prose">{{.Body}}</div>{{end}}
           </div>
         </details>
         {{end}}
@@ -392,19 +635,112 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
     </section>
     {{end}}
 
-    {{with .Servers}}
+    {{with .Values}}
     <section>
-      <h2>MCP servers<span class="count">{{len .}}</span></h2>
-      <div class="servers-wrap">
-      <table class="servers">
-        <thead><tr><th>Name</th><th>Type</th><th>Endpoint</th><th>Tools</th><th>Used by</th></tr></thead>
+      <h2>Run values<span class="count">{{len .}}</span></h2>
+      <div class="panels"><div class="table-wrap"><table class="values">
+        <thead><tr><th>Name</th><th>Used in</th></tr></thead>
         <tbody>
           {{range .}}
-          <tr id="mcp-{{.Name}}"><td>{{.Name}}</td><td>{{or .Type "unspecified"}}</td><td><code>{{.Endpoint}}</code></td><td>{{.Tools}}</td><td>{{range $i, $t := .UsedBy}}{{if $i}}, {{end}}<a href="#task-{{$t}}">{{$t}}</a>{{else}}<span style="color:var(--muted)">no task</span>{{end}}</td></tr>
+          <tr id="val-{{.Name}}"><td><code class="ref">${ {{- .Name -}} }</code></td><td>{{range $i, $w := .Where}}{{if $i}}, {{end}}{{$w}}{{end}}</td></tr>
           {{end}}
         </tbody>
-      </table>
+      </table></div></div>
+    </section>
+    {{end}}
+
+    {{with .Servers}}
+    <section>
+      <div class="section-head">
+        <h2>MCP servers<span class="count">{{len .}}</span></h2>
+        {{if gt (len .) 1}}<button class="toggle" type="button" data-expand-servers>Expand all</button>{{end}}
       </div>
+      <div class="panels">
+        {{range .}}
+        <details class="server" id="mcp-{{.Name}}">
+          <summary>
+            <span class="name">{{.Name}}</span>
+            <code class="brief" title="{{.Endpoint}}">{{.Endpoint}}</code>
+            <span class="tags">
+              <span class="tag">{{or .Type "unspecified"}}</span>
+              {{if .OAuth}}<span class="tag">oauth</span>{{end}}
+              {{if not .UsedBy}}<span class="tag warn">unused</span>{{end}}
+            </span>
+          </summary>
+          <div class="task-body">
+            <dl class="facts">
+              {{with .URL}}<div><dt>URL</dt><dd><code>{{vars .}}</code></dd></div>{{end}}
+              {{with .Command}}<div><dt>Command</dt><dd><code>{{vars .}}</code></dd></div>{{end}}
+              {{with .Package}}<div><dt>Package</dt><dd><code>{{.Identifier}}</code> <span class="muted">{{.Registry}} {{.Version}}</span></dd></div>
+              {{with .SHA}}<div><dt>File SHA-256</dt><dd><code class="hash" title="{{.}}">{{.}}</code></dd></div>{{end}}{{end}}
+              {{with .Args}}<div><dt>Args</dt><dd class="argv">{{range .}}<code>{{vars .}}</code>{{end}}</dd></div>{{end}}
+              {{with .Timeout}}<div><dt>Timeout</dt><dd><span class="param">{{.}}</span> per tool call</dd></div>{{end}}
+            </dl>
+            <section>
+              <h3 class="section-label">Tools</h3>
+              {{if .ToolRows}}
+              <div class="table-wrap"><table class="tools">
+                <thead><tr><th>Tool</th><th>Access</th><th>Called by</th><th>Creates</th></tr></thead>
+                <tbody>
+                  {{range .ToolRows}}
+                  <tr{{if .Denied}} class="denied"{{end}}>
+                    <td><code>{{.Name}}</code></td>
+                    <td>{{if .Denied}}<span class="tag warn">denied</span>{{else}}<span class="tag">allowed</span>{{end}}</td>
+                    <td>{{range $i, $t := .Tasks}}{{if $i}}, {{end}}<a href="#task-{{$t}}">{{$t}}</a>{{else}}<span class="none">none</span>{{end}}</td>
+                    <td>{{range $i, $a := .Creates}}{{if $i}}, {{end}}<a class="art" href="#art-{{$a}}">{{$a}}</a>{{else}}<span class="none">none</span>{{end}}</td>
+                  </tr>
+                  {{end}}
+                </tbody>
+              </table></div>
+              {{end}}
+              {{if .Others}}<p class="allows">{{if .ToolRows}}Every other tool the server offers is allowed.{{else}}Allows every tool the server offers.{{end}}</p>{{else if not .Allow}}<p class="allows">Allows no tools.</p>{{end}}
+              {{with .Whole}}<p class="allows">{{range $i, $t := .}}{{if $i}}, {{end}}<a href="#task-{{$t}}">{{$t}}</a>{{end}} {{if gt (len .) 1}}take{{else}}takes{{end}} every allowed tool.</p>{{end}}
+            </section>
+            {{if or .Env .Headers .OAuth}}
+            <div class="reach">
+              {{with .Env}}<section>
+                <h3 class="section-label">Environment</h3>
+                {{template "secrets" .}}
+              </section>{{end}}
+              {{with .Headers}}<section>
+                <h3 class="section-label">Headers</h3>
+                {{template "secrets" .}}
+              </section>{{end}}
+              {{with .OAuth}}<section>
+                <h3 class="section-label">OAuth</h3>
+                <dl class="facts stack">
+                  {{with .ClientID}}<div><dt>Client ID</dt><dd><code>{{.}}</code></dd></div>{{end}}
+                  {{with .Scopes}}<div><dt>Scopes</dt><dd class="argv">{{range .}}<code>{{.}}</code>{{end}}</dd></div>{{end}}
+                  {{with .CallbackPort}}<div><dt>Callback port</dt><dd><code>{{.}}</code></dd></div>{{end}}
+                  {{with .MetadataURL}}<div><dt>Metadata URL</dt><dd><code>{{.}}</code></dd></div>{{end}}
+                  {{if not (or .ClientID .Scopes .CallbackPort .MetadataURL)}}<div><dd>Dynamic client registration</dd></div>{{end}}
+                </dl>
+              </section>{{end}}
+            </div>
+            {{end}}
+            {{if not .UsedBy}}<p class="none">No task uses this server.</p>{{end}}
+          </div>
+        </details>
+        {{end}}
+      </div>
+    </section>
+    {{end}}
+
+    {{with .Artifacts}}
+    <section>
+      <h2>Artifacts<span class="count">{{len .}}</span></h2>
+      <div class="panels"><div class="table-wrap"><table class="artifact-table">
+        <thead><tr><th>Artifact</th><th>Placement</th><th>Created by</th></tr></thead>
+        <tbody>
+          {{range .}}
+          <tr id="art-{{.Name}}">
+            <td><code class="artifact-name">{{.Name}}</code>{{if .Declared}} <span class="tag">workflow</span>{{end}}{{if .Unused}} <span class="tag warn">unused</span>{{end}}</td>
+            <td>{{.Placement}}</td>
+            <td>{{range .Makers}}<a class="chip{{if .Tool}} tool{{end}}" href="{{.Href}}">{{.Label}}</a>{{else}}<span class="none">nothing</span>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table></div></div>
     </section>
     {{end}}
 
@@ -433,19 +769,171 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
 </div>
 {{end}}
 
+<div class="tip" data-page-tip hidden></div>
 <script>
+// litEdge highlights a transition and points its arrowhead marker at the
+// highlighted one, since a marker does not inherit its path's state.
+const litEdge = (e, on) => {
+  e.classList.toggle('lit', on);
+  const end = e.getAttribute('marker-end').replace(/-lit\)$/, ')');
+  e.setAttribute('marker-end', on ? end.replace(/\)$/, '-lit)') : end);
+};
+
+// wireGraph gives a drawn graph its hover: a tip describing the element under
+// the pointer, and highlighting of what a task or resource leads to. reset
+// restores the graph's own state after the pointer leaves an element.
+const wireGraph = (root, tip, reset) => {
+  root.querySelectorAll('[data-tip]').forEach(el => {
+    el.addEventListener('mouseenter', () => {
+      const [title, desc, ...rest] = el.dataset.tip.split('\n');
+      tip.replaceChildren();
+      const add = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; tip.append(e); };
+      add('strong', '', title);
+      if (desc) add(el.classList.contains('server') ? 'code' : 'span', el.dataset.fields ? 'on' : 'desc', desc);
+      const rows = document.createElement('div');
+      rows.className = 'rows';
+      rest.filter(Boolean).forEach(line => {
+        const kv = line.match(/^([A-Z][A-Za-z ]*): (.*)$/);
+        if (!kv) return add('span', 'meta', line);
+        const k = document.createElement('span'), v = document.createElement('span');
+        k.className = 'k';
+        k.textContent = kv[1];
+        v.className = 'v';
+        const parts = kv[2].split(' | ');
+        parts.forEach(part => {
+          const c = document.createElement('span');
+          if (parts.length > 1) c.className = 'chip';
+          part.split(/(`[^`]+`|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\{\{[^}]+\}\})/).forEach(bit => {
+            if (!bit) return;
+            const marked = bit.startsWith('`');
+            if (!marked && !bit.startsWith('${') && !bit.startsWith('\x7b\x7b')) return c.append(bit);
+            const p = document.createElement('span');
+            p.className = 'param';
+            p.textContent = marked ? bit.slice(1, -1) : bit;
+            c.append(p);
+          });
+          v.append(c);
+        });
+        rows.append(k, v);
+      });
+      if (rows.childElementCount) tip.append(rows);
+      if (el.dataset.made) {
+        const made = document.createElement('div');
+        made.className = 'made';
+        const pill = (cls, text) => { const e = document.createElement('span'); e.className = cls; e.textContent = text; return e; };
+        const own = pill('own', '');
+        own.append(pill('k', 'Creates'));
+        el.dataset.made.split('\n').forEach(line => {
+          const [kind, name, arts] = line.split('\t');
+          if (kind === 'art') return own.append(pill('art', name));
+          const use = pill('use', '');
+          use.append(pill('tool', name));
+          if (arts) {
+            use.append(pill('via', 'creates'));
+            arts.split(',').forEach(a => use.append(pill('art', a)));
+          }
+          made.append(use);
+        });
+        if (own.childElementCount > 1) made.append(own);
+        tip.append(made);
+      }
+      if (el.dataset.fields) {
+        const grid = document.createElement('div');
+        grid.className = 'fields';
+        el.dataset.fields.split('\n').forEach(line => {
+          const [name, type, opt] = line.split('\t');
+          const n = document.createElement('span'), t = document.createElement('span');
+          n.className = 'name' + (opt ? ' opt' : '');
+          n.textContent = name;
+          t.className = 'type';
+          t.textContent = type;
+          grid.append(n, t);
+        });
+        tip.append(grid);
+      }
+      tip.hidden = false;
+      if (el.classList.contains('hit')) focusEdge(el.previousElementSibling);
+      if (el.classList.contains('label')) focusEdge(root.querySelector(`.edge[data-edge="${el.dataset.edge}"]`));
+    });
+    el.addEventListener('mousemove', ev => {
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.min(ev.clientX + 14, innerWidth - w - 8) + 'px';
+      tip.style.top = Math.min(ev.clientY + 14, innerHeight - h - 8) + 'px';
+    });
+    el.addEventListener('mouseleave', () => {
+      tip.hidden = true;
+      if (el.classList.contains('hit') || el.classList.contains('label')) focusEdge(null);
+    });
+  });
+  const svg = root.querySelector('.fsm');
+  const links = [...root.querySelectorAll('.link')];
+  const steps = [...root.querySelectorAll('.edge[data-from]')];
+  const items = [...root.querySelectorAll('[data-id]')];
+  const light = key => {
+    const on = new Set(key ? [key] : []);
+    const walked = new Set();
+    let grew = true;
+    while (grew) {
+      grew = false;
+      links.forEach(l => {
+        if (on.has(l.dataset.from) && !walked.has(l)) { walked.add(l); on.add(l.dataset.to); grew = true; }
+      });
+    }
+    links.forEach(l => {
+      if (l.dataset.to === key) { walked.add(l); on.add(l.dataset.from); }
+    });
+    links.forEach(l => {
+      if (l.classList.contains('holds') && on.has(l.dataset.to)) on.add(l.dataset.from);
+    });
+    const next = steps.filter(e => e.dataset.from === key);
+    next.forEach(e => on.add(e.dataset.to));
+    links.forEach(l => l.classList.toggle('lit', walked.has(l)));
+    items.forEach(i => i.classList.toggle('lit', on.has(i.dataset.id)));
+    items.forEach(i => i.classList.toggle('hover', i.dataset.id === key));
+    steps.forEach(e => litEdge(e, next.includes(e)));
+    svg.classList.toggle('focus', key !== null);
+  };
+  const focusEdge = edge => {
+    const ends = edge ? [edge.dataset.from, edge.dataset.to] : [];
+    items.forEach(i => i.classList.toggle('lit', ends.includes(i.dataset.id)));
+    steps.forEach(e => litEdge(e, e === edge));
+    links.forEach(l => l.classList.remove('lit'));
+    svg.classList.toggle('focus', edge !== null);
+  };
+  items.forEach(i => {
+    i.addEventListener('mouseenter', () => light(i.dataset.id));
+    i.addEventListener('mouseleave', () => { light(null); reset(); });
+  });
+};
+document.addEventListener('click', e => {
+  const link = e.target.closest('a.param');
+  const field = link && document.getElementById(decodeURIComponent(link.hash.slice(1)));
+  if (!field) return;
+  e.preventDefault();
+  for (let d = field.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  field.scrollIntoView({behavior: 'smooth', block: 'center'});
+  field.classList.remove('flash');
+  void field.offsetWidth;
+  field.classList.add('flash');
+});
 (() => {
-  const nodes = new Map([...document.querySelectorAll('.fsm .node')].map(n => [n.dataset.task, n]));
-  const edges = [...document.querySelectorAll('.fsm .edge[data-from]')];
+  const nodes = new Map([...document.querySelectorAll('aside.graph .fsm .node')].map(n => [n.dataset.task, n]));
+  const edges = [...document.querySelectorAll('aside.graph .fsm .edge[data-from]')];
   const tasks = [...document.querySelectorAll('details.task')];
   let pinned = null;
 
+  let shown = null;
   const focus = name => {
+    shown = name;
     tasks.forEach(t => t.classList.toggle('current', t.dataset.task === name));
     nodes.forEach((n, key) => n.classList.toggle('current', key === name));
-    edges.forEach(e => e.classList.toggle('lit', e.dataset.from === name));
+    const id = nodes.get(name)?.dataset.id;
+    edges.forEach(e => litEdge(e, e.dataset.from === id));
     follow(nodes.get(name));
   };
+
+  const aside = document.querySelector('aside.graph');
+  if (aside) wireGraph(aside, document.querySelector('[data-page-tip]'), () => { if (shown) focus(shown); });
 
   // Keep the current node in view when the diagram is taller than its panel.
   const panel = document.querySelector('aside.graph');
@@ -518,6 +1006,67 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
     toggle.textContent = open ? 'Expand all' : 'Collapse all';
   });
 
+  const full = document.querySelector('[data-full]');
+  if (full) {
+    document.querySelector('[data-expand-graph]').addEventListener('click', () => full.showModal());
+    full.querySelector('[data-close-full]').addEventListener('click', () => full.close());
+    full.addEventListener('click', ev => {
+      if (ev.target === full) full.close();
+    });
+    const tip = full.querySelector('[data-tip-box]');
+    // Drag the surface to pan it. Scrolling stops at the graph's edges.
+    const body = full.querySelector('.full-body');
+    let drag = null;
+    body.addEventListener('pointerdown', ev => {
+      if (ev.button !== 0) return;
+      drag = {x: ev.clientX, y: ev.clientY, left: body.scrollLeft, top: body.scrollTop};
+      body.setPointerCapture(ev.pointerId);
+      body.classList.add('dragging');
+      tip.hidden = true;
+    });
+    body.addEventListener('pointermove', ev => {
+      if (!drag) return;
+      body.scrollLeft = drag.left - (ev.clientX - drag.x);
+      body.scrollTop = drag.top - (ev.clientY - drag.y);
+    });
+    const stop = () => { drag = null; body.classList.remove('dragging'); };
+    body.addEventListener('pointerup', stop);
+    body.addEventListener('pointercancel', stop);
+    wireGraph(full, tip, () => {});
+  }
+  const flashRow = hash => {
+    const r = hash.startsWith('#art-') && document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!r) return;
+    r.classList.remove('flash');
+    void r.offsetWidth;
+    r.classList.add('flash');
+  };
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest('a[href^="#art-"]');
+    if (a) flashRow(a.getAttribute('href'));
+  });
+
+  const servers = [...document.querySelectorAll('details.server')];
+  const reveal = hash => {
+    const s = hash.startsWith('#mcp-') && document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!s || s.tagName !== 'DETAILS') return;
+    s.open = true;
+    s.classList.remove('flash');
+    void s.offsetWidth;
+    s.classList.add('flash');
+  };
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest('a[href^="#mcp-"]');
+    if (a) reveal(a.getAttribute('href'));
+  });
+  reveal(location.hash);
+  const expand = document.querySelector('[data-expand-servers]');
+  if (expand) expand.addEventListener('click', () => {
+    const open = servers.every(s => s.open);
+    servers.forEach(s => { s.open = !open; });
+    expand.textContent = open ? 'Expand all' : 'Collapse all';
+  });
+
   if (location.hash.startsWith('#task-')) {
     pinned = decodeURIComponent(location.hash.slice(6));
     focus(pinned);
@@ -527,4 +1076,11 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; padding: 0 
 {{with .Live}}<script>new EventSource("{{.}}").onmessage = () => location.reload();</script>{{end}}
 </body>
 </html>
+{{define "secrets"}}<ul class="secrets">{{range .}}<li><code class="sname">{{.Name}}</code>{{range .Refs}}{{vars .}}{{end}}{{if .Fixed}}<span class="policy">{{if .Refs}}with fixed text{{else}}fixed value{{end}}</span>{{end}}</li>{{end}}</ul>{{end}}
 {{define "models"}}{{if gt (len .) 1}}<ol class="chain">{{range .}}<li>{{.}}</li>{{end}}</ol>{{else}}{{range .}}<code>{{.}}</code>{{end}}{{end}}{{end}}
+{{define "result"}}<span class="rmain"><span class="rline">{{with .Outcome}}<code class="rtitle">{{.}}</code>{{else}}{{if not .Schema}}<span class="ftype">any</span>{{end}}{{end}}{{if .Next}}{{with .Next}}<span class="arrow">→</span><a href="#task-{{.To}}">{{.To}}</a>{{if or .Retries .Resume}}<span class="policy">{{with .Retries}}{{.}} retries{{end}}{{if and .Retries .Resume}}, {{end}}{{if .Resume}}resumes the session{{end}}</span>{{end}}{{end}}{{else if .End}}<span class="tag end">terminal</span>{{end}}</span>{{with .Schema}}{{template "gist" .}}{{else}}{{if .Outcome}}<span class="rsub"><span class="ftype">any</span></span>{{end}}{{end}}</span>{{end}}
+{{define "gist"}}<span class="rsub" title="{{.Gist}}">{{if .Fields}}{{range $i, $f := .Fields}}{{if $i}}<span class="gsep">, </span>{{end}}{{$f.Name}} <span class="ftype">{{if not $f.Required}}<span class="optq">*</span>{{end}}{{$f.Type}}</span>{{end}}{{else}}<span class="ftype">{{.Type}}</span>{{end}}</span>{{end}}
+{{define "schema"}}<div class="tree">{{if .Fields}}{{if or .Desc (ne .Type "object")}}<p class="tree-head">{{if ne .Type "object"}}<code>{{.Type}}</code>{{end}}{{.Desc}}</p>{{end}}{{template "fields" .Fields}}{{else}}<div class="frow"><span class="fhead"><code class="ftype">{{.Type}}</code></span>{{template "about" .}}</div>{{end}}</div>{{end}}
+{{define "fields"}}<ul class="fields">{{range .}}<li{{with .Anchor}} id="{{.}}"{{end}}>{{if .Fields}}<details class="field"><summary class="frow">{{template "field" .}}</summary>{{template "fields" .Fields}}</details>{{else}}<div class="frow">{{template "field" .}}</div>{{end}}</li>{{end}}</ul>{{end}}
+{{define "field"}}<span class="fhead"><code class="fname">{{.Name}}</code><code class="ftype">{{if not .Required}}<span class="optq" title="optional">*</span>{{end}}{{.Type}}</code></span>{{template "about" .Schema}}{{end}}
+{{define "about"}}{{with .Desc}}<span class="fdesc">{{.}}</span>{{end}}{{if or .Enum .Notes}}<span class="fnotes">{{with .Enum}}<span>one of</span>{{range .}}<code>{{.}}</code>{{end}}{{if $.Notes}}<span class="sep"></span>{{end}}{{end}}{{range .Notes}}<code>{{.}}</code>{{end}}</span>{{end}}{{end}}

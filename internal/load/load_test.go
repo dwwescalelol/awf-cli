@@ -3,6 +3,7 @@ package load
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +40,7 @@ func TestWorkflowErrors(t *testing.T) {
 		{file: "nooutcomes.yaml", want: []error{ErrNoOutcomes}},
 		{file: "misfit.yaml", want: []error{ErrMisfit, ErrMisfit, ErrMisfit}},
 		{file: "outcomeproperty.yaml", want: []error{schema.ErrOutcomeProperty}},
+		{file: "badartifacts.yaml", want: []error{ErrNoArtifact, ErrDenied}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
@@ -50,6 +52,33 @@ func TestWorkflowErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestArtifacts(t *testing.T) {
+	f, err := ReadWorkflow(filepath.Join("testdata", "artifacts.yaml"), nil, nil)
+	if err != nil {
+		t.Fatalf("ReadWorkflow: %v", err)
+	}
+	got := make(map[string][]awf.Artifact)
+	for _, s := range f.Compiled.States {
+		for _, m := range s.Task.Made() {
+			got[s.Task.Name] = append(got[s.Task.Name], *m.Artifact)
+		}
+	}
+	want := map[string][]awf.Artifact{
+		"commit": {{Name: "commit", Placement: "End the message with the tag."}},
+		"review": {{Name: "review", Placement: "Put the tag first."}},
+	}
+	for name, w := range want {
+		if !slices.Equal(got[name], w) {
+			t.Errorf("%s: got %+v, want %+v", name, got[name], w)
+		}
+	}
+	declared := f.Compiled.Artifacts[0]
+	if a := f.Compiled.States[0].Task.Artifacts[0]; a != declared {
+		t.Errorf("commit: got %p, want the workflow's declaration %p", a, declared)
+	}
+	check(t, f.Warnings, []located{{file: "artifacts.yaml", line: 34, col: 3, want: awf.ErrUnused}})
 }
 
 func TestWorkflowSchema(t *testing.T) {
@@ -187,7 +216,7 @@ func TestPRReviewExample(t *testing.T) {
 			gather = s.Task
 		}
 	}
-	if gather == nil || len(gather.Uses) != 3 || gather.Uses[0].String() != "github/get_pull_request" || gather.Uses[2].Tool != "" {
+	if gather == nil || len(gather.Uses) != 3 || gather.Uses[0].String() != "github/get_pull_request" || gather.Uses[2].Tool != nil {
 		t.Fatalf("gather uses: got %+v", gather)
 	}
 	files := gather.Uses[2].Server

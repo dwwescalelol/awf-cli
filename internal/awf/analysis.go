@@ -9,7 +9,17 @@ var (
 	ErrNoTerminal  = errors.New("no terminal task")
 	ErrNoPath      = errors.New("no path to a terminal task")
 	ErrUnreachable = errors.New("unreachable from start")
+	ErrUnused      = errors.New("used by no task or tool")
 )
+
+type ArtifactError struct {
+	Artifact string
+	Err      error
+}
+
+func (e *ArtifactError) Error() string { return "artifacts/" + e.Artifact + ": " + e.Err.Error() }
+
+func (e *ArtifactError) Unwrap() error { return e.Err }
 
 type StateError struct {
 	State string
@@ -74,6 +84,34 @@ func (w *Workflow) Warnings() []error {
 	out := make([]error, 0, len(unreachable))
 	for _, s := range unreachable {
 		out = append(out, &StateError{State: s.Task.Name, Err: ErrUnreachable})
+	}
+	for _, a := range w.UnusedArtifacts() {
+		out = append(out, &ArtifactError{Artifact: a.Name, Err: ErrUnused})
+	}
+	return out
+}
+
+// UnusedArtifacts lists the workflow's declarations that no task or tool
+// holds.
+func (w *Workflow) UnusedArtifacts() []*Artifact {
+	used := make(map[*Artifact]bool)
+	for _, s := range w.States {
+		for _, a := range s.Task.Artifacts {
+			used[a] = true
+		}
+	}
+	for _, srv := range w.Servers {
+		for _, t := range srv.Tools {
+			for _, a := range t.Artifacts {
+				used[a] = true
+			}
+		}
+	}
+	var out []*Artifact
+	for _, a := range w.Artifacts {
+		if !used[a] {
+			out = append(out, a)
+		}
 	}
 	return out
 }

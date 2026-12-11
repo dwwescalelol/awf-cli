@@ -7,14 +7,15 @@ import (
 )
 
 type Workflow struct {
-	Name    string
-	Summary string
-	Model   []string
-	Effort  string
-	Version version.Version
-	Start   *State
-	States  []*State
-	Servers []*MCPServer
+	Name      string
+	Summary   string
+	Model     []string
+	Effort    string
+	Version   version.Version
+	Start     *State
+	States    []*State
+	Servers   []*MCPServer
+	Artifacts []*Artifact
 }
 
 type State struct {
@@ -34,19 +35,20 @@ type Edge struct {
 }
 
 type Task struct {
-	Name     string
-	Version  version.Version
-	Summary  string
-	Model    []string
-	Effort   string
-	MaxTurns int
-	Timeout  int
-	Input    map[string]any
-	Output   map[string]any
-	Outcomes []Outcome
-	Uses     []Use
-	System   string
-	Body     string
+	Name      string
+	Version   version.Version
+	Summary   string
+	Model     []string
+	Effort    string
+	MaxTurns  int
+	Timeout   int
+	Input     map[string]any
+	Output    map[string]any
+	Outcomes  []Outcome
+	Uses      []Use
+	Artifacts []*Artifact
+	System    string
+	Body      string
 }
 
 type MCPServer struct {
@@ -62,6 +64,57 @@ type MCPServer struct {
 	Allow     Tools
 	Deny      []string
 	Timeout   int
+	Tools     []*Tool
+}
+
+// Tool is a tool of a server that the document names, in a task's uses or in
+// the server's artifacts.
+type Tool struct {
+	Name      string
+	Server    *MCPServer
+	Artifacts []*Artifact
+}
+
+// String returns the qualified tool name <server>/<tool>.
+func (t *Tool) String() string {
+	return t.Server.Name + "/" + t.Name
+}
+
+// Artifact is one declaration of an artifact. A task or tool that uses the
+// workflow's artifact holds the workflow's declaration.
+type Artifact struct {
+	Name      string
+	Placement string
+}
+
+// Made is an artifact a task's session creates, and the tool whose calls
+// create it, or nil when the session creates it through no tool.
+type Made struct {
+	Artifact *Artifact
+	Tool     *Tool
+}
+
+// Made lists the artifacts the task's session creates: its own, then those of
+// every tool its uses grants. When two give the same name, the task's own
+// applies over a tool's.
+func (t *Task) Made() []Made {
+	out := make([]Made, 0, len(t.Artifacts))
+	given := func(name string) bool {
+		return slices.ContainsFunc(out, func(m Made) bool { return m.Artifact.Name == name })
+	}
+	for _, a := range t.Artifacts {
+		out = append(out, Made{Artifact: a})
+	}
+	for _, u := range t.Uses {
+		for _, tool := range u.Tools() {
+			for _, a := range tool.Artifacts {
+				if !given(a.Name) {
+					out = append(out, Made{Artifact: a, Tool: tool})
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Permits reports whether the server lets a task call the tool: allow lists
@@ -100,19 +153,28 @@ type Tools struct {
 }
 
 // Use is what one entry of a task's uses grants: every tool Server allows
-// when Tool is empty, or the one tool Tool.
+// when Tool is nil, or the one tool Tool.
 type Use struct {
 	Server *MCPServer
-	Tool   string
+	Tool   *Tool
 }
 
 // String returns the entry as written: the server name, or the qualified
 // tool name <server>/<tool>.
 func (u Use) String() string {
-	if u.Tool == "" {
+	if u.Tool == nil {
 		return u.Server.Name
 	}
-	return u.Server.Name + "/" + u.Tool
+	return u.Tool.String()
+}
+
+// Tools returns the named tools the entry grants: Tool, or every tool of
+// Server.
+func (u Use) Tools() []*Tool {
+	if u.Tool == nil {
+		return u.Server.Tools
+	}
+	return []*Tool{u.Tool}
 }
 
 // Outcome is a named result a task may report, with the JSON Schema of the

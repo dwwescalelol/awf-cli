@@ -11,7 +11,14 @@ version=${version%%-*}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-curl -fsSL "https://github.com/dwwescalelol/OpenAWF-Specification/archive/refs/tags/$tag.tar.gz" | tar -xz -C "$tmp" --strip-components=1
+# SPEC_DIR names a local OpenAWF-Specification checkout to copy instead of the
+# tag.
+if [ -n "${SPEC_DIR:-}" ]; then
+  cp -R "$SPEC_DIR/." "$tmp"
+  tag="$SPEC_DIR"
+else
+  curl -fsSL "https://github.com/dwwescalelol/OpenAWF-Specification/archive/refs/tags/$tag.tar.gz" | tar -xz -C "$tmp" --strip-components=1
+fi
 
 out="$root/internal/schema/$version"
 rm -rf "$out"

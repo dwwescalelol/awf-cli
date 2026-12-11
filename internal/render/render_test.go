@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dwwescalelol/awf-cli/internal/awf"
 	"github.com/dwwescalelol/awf-cli/internal/load"
 	"github.com/dwwescalelol/awf-cli/internal/manifest"
 )
@@ -30,9 +31,10 @@ func TestSpecFields(t *testing.T) {
 		`<dt>Authors</dt><dd>OpenAWF</dd>`,
 		`<span class="tag">development</span><span class="tag">review</span>`,
 		`<dt>Model chain</dt><dd><ol class="chain"><li>anthropic/claude-opus-5-5</li><li>anthropic/claude-sonnet-5</li></ol></dd>`,
-		`<h3 class="prose-head">System</h3>`,
-		`<h3>Outcome <code>fail</code></h3>`,
-		`2 retries, resumes the session`,
+		`<h4 class="part">System</h4>`,
+		`<code class="rtitle">fail</code><span class="arrow">→</span><a href="#task-create-diff">create-diff</a>`,
+		`<code class="fname">errors</code><code class="ftype">string[]</code></span>`,
+		`<a href="#task-create-diff">create-diff</a><span class="policy">2 retries, resumes the session</span>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page has no %q", want)
@@ -63,10 +65,11 @@ func TestTaskPage(t *testing.T) {
 		`<dt>Model</dt><dd><code>anthropic/claude-sonnet-5</code></dd>`,
 		`<dt>Effort</dt><dd>low</dd>`,
 		`<dt>Max turns</dt><dd>3</dd>`,
-		`<dt>Timeout</dt><dd>1500 ms per attempt</dd>`,
+		`<dt>Timeout</dt><dd><span class="param">1500 ms</span> per attempt</dd>`,
 		`<dt>Authors</dt><dd>Ada, Lin</dd>`,
 		`<dt>External version</dt><dd><code>ext-1</code></dd>`,
-		`<h3>Output</h3>`,
+		`<h3 class="section-label">Output</h3>`,
+		`<span class="rsub" title="string"><span class="ftype">string</span></span>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page has no %q", want)
@@ -107,6 +110,7 @@ func TestWorkflowPage(t *testing.T) {
 		`unreachable from start`,
 		`id="mcp-tracker"`,
 		`<th>kind</th>`,
+		`<details class="server" id="mcp-tracker">`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("page has no %q", want)
@@ -166,13 +170,87 @@ func TestServers(t *testing.T) {
 	}
 	page := out.String()
 	for _, want := range []string{
-		`<td>http</td><td><code>https://api.githubcopilot.com/mcp/</code></td><td>only get_pull_request, get_pull_request_diff, create_pull_request_review</td>`,
-		`<td>stdio</td><td><code>npm @modelcontextprotocol/server-filesystem@2.0.0 ${REPO_DIR}</code></td><td>only read_file, list_directory</td>`,
+		`<code class="brief" title="https://api.githubcopilot.com/mcp/">https://api.githubcopilot.com/mcp/</code>`,
+		`<dt>Timeout</dt><dd><span class="param">1 min</span> per tool call</dd>`,
+		`<code class="sname">Authorization</code><a class="param" href="#val-GITHUB_TOKEN">${GITHUB_TOKEN}</a><span class="policy">with fixed text</span>`,
+		`<dt>Package</dt><dd><code>@modelcontextprotocol/server-filesystem</code> <span class="muted">npm 2.0.0</span></dd>`,
+		`<dt>Args</dt><dd class="argv"><code><a class="param" href="#val-REPO_DIR">${REPO_DIR}</a></code></dd>`,
+		`<td><code>create_pull_request_review</code></td>`,
+		`<a href="#task-comment">comment</a>, <a href="#task-approve">approve</a></td>`,
+		`<a class="art" href="#art-review">review</a>`,
+		`<a href="#task-gather">gather</a> takes every allowed tool.`,
+		`<code class="ref">${GITHUB_TOKEN}</code></td><td>github header Authorization</td>`,
+		`<tr id="val-REPO_DIR"><td><code class="ref">${REPO_DIR}</code></td><td>files args</td>`,
+		`<tr id="art-review">`,
+		`<a class="chip tool" href="#mcp-github">github/create_pull_request_review</a>`,
+		`<dialog class="full" data-full`,
+		"<g class=\"res tool\" data-id=\"r1\" data-tip=\"github/create_pull_request_review\">",
+		"<g class=\"res artifact\" data-id=\"r2\" data-tip=\"review\nEnd the review body with the tag.\">",
+		`class="link creates"`,
+		`class="badge server"`,
+		`class="badge artifact"`,
 		`<a class="chip" href="#mcp-github">github/get_pull_request</a>`,
 		`<a class="chip" href="#mcp-files">files</a>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page has no %q", want)
 		}
+	}
+}
+
+func TestSecrets(t *testing.T) {
+	got := secrets([]awf.Var{{Name: "A", Value: "${A}"}, {Name: "B", Value: "Bearer ${T}"}, {Name: "C", Value: "plain"}})
+	if len(got[0].Refs) != 1 || got[0].Fixed {
+		t.Errorf("A %+v", got[0])
+	}
+	if got[1].Refs[0] != "${T}" || !got[1].Fixed {
+		t.Errorf("B %+v", got[1])
+	}
+	if len(got[2].Refs) != 0 || !got[2].Fixed {
+		t.Errorf("C %+v", got[2])
+	}
+}
+
+func TestSchemaView(t *testing.T) {
+	s := schemaView(map[string]any{
+		"type":     "object",
+		"required": []any{"items"},
+		"properties": map[string]any{
+			"items": map[string]any{
+				"type":        "array",
+				"description": "Things.",
+				"items": map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"kind": map[string]any{"enum": []any{"a", "b"}}},
+				},
+			},
+			"note": map[string]any{"type": []any{"string", "null"}, "format": "uri"},
+		},
+	})
+	if got := s.Gist(); got != "items object[], note *string | null" {
+		t.Errorf("gist %q", got)
+	}
+	items, note := s.Fields[0], s.Fields[1]
+	if items.Type != "object[]" || !items.Required || items.Desc != "Things." || items.Fields[0].Name != "kind" {
+		t.Errorf("items %+v", items)
+	}
+	if kind := items.Fields[0]; kind.Type != "enum" || strings.Join(kind.Enum, ",") != "a,b" || kind.Depth != 1 {
+		t.Errorf("kind %+v", kind)
+	}
+	if note.Type != "string | null" || note.Required || note.Notes[0] != "format uri" {
+		t.Errorf("note %+v", note)
+	}
+	if schemaView(nil) != nil {
+		t.Error("empty schema has a view")
+	}
+}
+
+func TestPromptParams(t *testing.T) {
+	html, err := prose("Read {{pull-request}}.", "gather")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(html), `<a class="param" href="#in-gather-pull-request">{{pull-request}}</a>`) {
+		t.Errorf("got %s", html)
 	}
 }

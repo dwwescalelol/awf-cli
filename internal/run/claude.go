@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,11 @@ type AgentRequest struct {
 	// Session is the session to resume, or empty for a new one.
 	Session string
 	servers map[string]*connector
+	// records is the file the record tool appends to, and recorder the
+	// command that serves it. Both are empty when the attempt records
+	// nothing.
+	records  string
+	recorder []string
 }
 
 // AgentResult is how an attempt ended.
@@ -81,12 +87,13 @@ type claudeAgent struct {
 
 // claudeOutput is what claude -p --output-format json prints.
 type claudeOutput struct {
-	Subtype          string `json:"subtype"`
-	IsError          bool   `json:"is_error"`
-	Result           string `json:"result"`
-	SessionID        string `json:"session_id"`
-	NumTurns         int    `json:"num_turns"`
-	StructuredOutput any    `json:"structured_output"`
+	Subtype          string  `json:"subtype"`
+	IsError          bool    `json:"is_error"`
+	Result           string  `json:"result"`
+	SessionID        string  `json:"session_id"`
+	NumTurns         int     `json:"num_turns"`
+	StructuredOutput any     `json:"structured_output"`
+	TotalCostUSD     float64 `json:"total_cost_usd"`
 	Usage            struct {
 		InputTokens   int `json:"input_tokens"`
 		CacheCreation int `json:"cache_creation_input_tokens"`
@@ -120,14 +127,17 @@ func (a claudeAgent) Attempt(ctx context.Context, req AgentRequest) (AgentResult
 	if req.Session != "" {
 		args = append(args, "--resume", req.Session)
 	}
-	if len(req.Task.Uses) > 0 {
-		config, err := mcpConfig(req.Task, req.servers)
+	if len(req.Task.Uses) > 0 || req.records != "" {
+		config, err := mcpConfig(req)
 		if err != nil {
 			return AgentResult{}, err
 		}
 		defer os.Remove(config)
 		args = append(args, "--mcp-config", config)
 		allowed, denied := claudeTools(req.Task)
+		if req.records != "" {
+			allowed = append(allowed, claudeTool(recordServer, recordTool))
+		}
 		if len(allowed) > 0 {
 			args = append(args, "--allowedTools", strings.Join(allowed, ","))
 		}
@@ -160,6 +170,7 @@ func (a claudeAgent) Attempt(ctx context.Context, req AgentRequest) (AgentResult
 			InputTokens:  out.Usage.InputTokens + out.Usage.CacheCreation + out.Usage.CacheRead,
 			OutputTokens: out.Usage.OutputTokens,
 			Turns:        out.NumTurns,
+			Cost:         out.TotalCostUSD,
 		},
 	}
 	switch {
@@ -173,12 +184,20 @@ func (a claudeAgent) Attempt(ctx context.Context, req AgentRequest) (AgentResult
 	return res, nil
 }
 
-// mcpConfig writes the task's servers as a Claude Code MCP config file and
-// returns its path.
-func mcpConfig(t *awf.Task, servers map[string]*connector) (string, error) {
+// mcpConfig writes the task's servers, and the record server when the
+// attempt records, as a Claude Code MCP config file and returns its path.
+func mcpConfig(req AgentRequest) (string, error) {
 	entries := map[string]any{}
-	for _, u := range t.Uses {
-		c, ok := servers[u.Server.Name]
+	if req.records != "" {
+		args := slices.Clone(req.recorder[1:])
+		args = append(args, "--file", req.records)
+		for _, m := range req.Task.Made() {
+			args = append(args, "--artifact", m.Artifact.Name)
+		}
+		entries[recordServer] = map[string]any{"type": "stdio", "command": req.recorder[0], "args": args}
+	}
+	for _, u := range req.Task.Uses {
+		c, ok := req.servers[u.Server.Name]
 		if !ok {
 			return "", fmt.Errorf("mcp/%s: not prepared", u.Server.Name)
 		}

@@ -47,18 +47,27 @@ func (t Tag) String() string {
 	return fmt.Sprintf("Awf-Workflow: %s@%s\nAwf-Workflow-Sha: %s\nAwf-Task: %s\nAwf-Run: %s", t.Workflow, t.Version, t.SHA, t.Task, t.Run)
 }
 
-// artifactInstructions tells the agent to tag each artifact the task makes.
-func artifactInstructions(t *awf.Task, tag Tag) string {
+// artifactInstructions tells the agent to tag each artifact the task makes,
+// and, when record is set, to record each one before making it.
+func artifactInstructions(t *awf.Task, tag Tag, record bool) string {
 	made := t.Made()
 	if len(made) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("## Artifacts\n\nTag every artifact below that you create or change with these lines:\n\n```\n")
+	b.WriteString("## Artifacts\n\n")
+	if record {
+		b.WriteString("You MUST call `" + recordTool + "` before every call that creates or changes an artifact below. Pass the artifact's name and where it will be: a path, URL or id. A call that creates an artifact without a record first is an error.\n\n")
+	}
+	b.WriteString("Tag every artifact below that you create or change with these lines:\n\n```\n")
 	b.WriteString(tag.String())
 	b.WriteString("\n```\n")
 	for _, m := range made {
-		fmt.Fprintf(&b, "\n### %s\n\n%s\n", m.Artifact.Name, strings.TrimSpace(m.Artifact.Placement))
+		fmt.Fprintf(&b, "\n### %s\n\n", m.Artifact.Name)
+		if record && m.Tool != nil {
+			fmt.Fprintf(&b, "Created by `%s`. Call `%s` with artifact `%s` before calling `%s`.\n\n", m.Tool.Name, recordTool, m.Artifact.Name, m.Tool.Name)
+		}
+		b.WriteString(strings.TrimSpace(m.Artifact.Placement) + "\n")
 	}
 	return b.String()
 }
@@ -114,7 +123,7 @@ func systemPrompt(t *awf.Task, input any, tag Tag) string {
 		b.WriteString(s + "\n\n")
 	}
 	b.WriteString("## Result\n\nEnd the task by calling exactly one tool whose name starts with `" + resultPrefix + "`. Its arguments are the task's result.\n")
-	if a := artifactInstructions(t, tag); a != "" {
+	if a := artifactInstructions(t, tag, false); a != "" {
 		b.WriteString("\n" + a)
 	}
 	return b.String()
@@ -137,12 +146,12 @@ func userPrompt(t *awf.Task, input any) string {
 // agentSystemPrompt is the task's system with its parameters replaced, and
 // the runner's instructions for artifacts. The agent's structured output
 // carries the result.
-func agentSystemPrompt(t *awf.Task, input any, tag Tag) string {
+func agentSystemPrompt(t *awf.Task, input any, tag Tag, record bool) string {
 	var parts []string
 	if s := strings.TrimSpace(Substitute(t.System, input)); s != "" {
 		parts = append(parts, s)
 	}
-	if a := artifactInstructions(t, tag); a != "" {
+	if a := artifactInstructions(t, tag, record); a != "" {
 		parts = append(parts, a)
 	}
 	return strings.Join(parts, "\n\n")

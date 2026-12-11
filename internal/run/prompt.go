@@ -57,7 +57,7 @@ func artifactInstructions(t *awf.Task, tag Tag, record bool) string {
 	var b strings.Builder
 	b.WriteString("## Artifacts\n\n")
 	if record {
-		b.WriteString("You MUST call `" + recordTool + "` before every call that creates or changes an artifact below. Pass the artifact's name and where it will be: a path, URL or id. A call that creates an artifact without a record first is an error.\n\n")
+		b.WriteString("You MUST call `" + recordTool + "` before every call that creates or changes an artifact below, with the artifact's name and where it will be. It returns an id. After the creating call, you MUST call `" + confirmTool + "` with that id and the exact location the creating call returned: a path, URL or id. Creating an artifact without a record first is an error.\n\n")
 	}
 	b.WriteString("Tag every artifact below that you create or change with these lines:\n\n```\n")
 	b.WriteString(tag.String())
@@ -65,7 +65,7 @@ func artifactInstructions(t *awf.Task, tag Tag, record bool) string {
 	for _, m := range made {
 		fmt.Fprintf(&b, "\n### %s\n\n", m.Artifact.Name)
 		if record && m.Tool != nil {
-			fmt.Fprintf(&b, "Created by `%s`. Call `%s` with artifact `%s` before calling `%s`.\n\n", m.Tool.Name, recordTool, m.Artifact.Name, m.Tool.Name)
+			fmt.Fprintf(&b, "Created by `%s`. Call `%s` with artifact `%s` before calling `%s`, and `%s` after it.\n\n", m.Tool.Name, recordTool, m.Artifact.Name, m.Tool.Name, confirmTool)
 		}
 		b.WriteString(strings.TrimSpace(m.Artifact.Placement) + "\n")
 	}

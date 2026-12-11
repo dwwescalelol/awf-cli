@@ -136,7 +136,7 @@ func (a claudeAgent) Attempt(ctx context.Context, req AgentRequest) (AgentResult
 		args = append(args, "--mcp-config", config)
 		allowed, denied := claudeTools(req.Task)
 		if req.records != "" {
-			allowed = append(allowed, claudeTool(recordServer, recordTool))
+			allowed = append(allowed, claudeTool(recordServer, recordTool), claudeTool(recordServer, confirmTool))
 		}
 		if len(allowed) > 0 {
 			args = append(args, "--allowedTools", strings.Join(allowed, ","))

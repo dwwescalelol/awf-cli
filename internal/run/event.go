@@ -5,6 +5,8 @@ import (
 	"io"
 	"sync"
 	"time"
+
+	"github.com/dwwescalelol/awf-cli/internal/harness"
 )
 
 // State is the state of a run.
@@ -20,6 +22,7 @@ const (
 const (
 	KindRun            = "run"
 	KindAttemptStart   = "attempt.start"
+	KindToolCall       = "tool.call"
 	KindAttemptSuccess = "attempt.success"
 	KindAttemptFailure = "attempt.failure"
 )
@@ -38,18 +41,14 @@ type Event struct {
 	Cause    string    `json:"cause,omitempty"`
 	Duration int64     `json:"durationMs,omitempty"`
 	Usage    *Usage    `json:"usage,omitempty"`
+	// Call is the tool call a harness reported.
+	Call *harness.ToolCall `json:"call,omitempty"`
 	// Artifacts are the artifacts the attempt recorded.
 	Artifacts []ArtifactRecord `json:"artifacts,omitempty"`
 }
 
-// Usage is the token usage of an attempt, summed over its turns.
-type Usage struct {
-	InputTokens  int `json:"inputTokens"`
-	OutputTokens int `json:"outputTokens"`
-	Turns        int `json:"turns"`
-	// Cost is the attempt's cost in US dollars, when its backend reports one.
-	Cost float64 `json:"costUsd,omitempty"`
-}
+// Usage is the token usage of an attempt, as its harness reports it.
+type Usage = harness.Usage
 
 // Sink receives a run's events.
 type Sink interface {

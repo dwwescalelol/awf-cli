@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,90 +12,76 @@ import (
 	"testing"
 
 	"github.com/dwwescalelol/awf-cli/internal/awf"
+	"github.com/dwwescalelol/awf-cli/internal/harness"
 	"github.com/dwwescalelol/awf-cli/internal/load"
 	"github.com/dwwescalelol/awf-cli/internal/manifest"
 	"github.com/dwwescalelol/awf-cli/internal/store"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// step is one scripted model response: a call to a tool, or text when tool is
-// empty.
+// step is one scripted attempt: the result it reports, the tool calls it
+// reports first, or the error it fails with.
 type step struct {
-	tool string
-	args map[string]any
-	text string
+	outcome string
+	data    any
+	calls   []harness.ToolCall
+	err     error
 }
 
-// outcome is a step that reports an outcome, or the result of a task without
-// outcomes when name is empty.
-func outcome(name string, data map[string]any) step {
-	return step{tool: "=" + name, args: data}
-}
+func ok(outcome string, data any) step { return step{outcome: outcome, data: data} }
 
-// script is a stub model that answers with scripted steps, in order, and
-// records every request it receives.
-type script struct {
+// stub is a harness that serves the stub provider. Its agents run scripted
+// attempts, in order, and it records every request it receives.
+type stub struct {
 	mu       sync.Mutex
 	steps    []step
-	requests []*ai.ModelRequest
-	// stop ends the run when the script runs out, so a run with unlimited
-	// retries cannot loop on a stub with nothing left to say.
-	stop context.CancelFunc
+	requests []harness.Request
+	// check, when set, is what Check returns for every server.
+	check error
+	// next, when set, builds each attempt's step instead of steps.
+	next func(harness.Request) step
+	// block makes each attempt wait for its context to end.
+	block bool
+	// all makes the stub serve every provider.
+	all bool
 }
 
-func (s *script) Resolve(model, _ string) (Model, error) {
-	if !strings.HasPrefix(model, "stub/") {
-		return nil, ErrNoProvider
+func (s *stub) Resolve(model, _ string) (harness.Agent, error) {
+	if !s.all && !strings.HasPrefix(model, "stub/") {
+		return nil, fmt.Errorf("%s: %w", model, harness.ErrNoProvider)
 	}
 	return s, nil
 }
 
-func (s *script) Generate(_ context.Context, req *ai.ModelRequest) (*ai.ModelResponse, error) {
+func (s *stub) Check(*harness.Server) error { return s.check }
+
+func (s *stub) Attempt(ctx context.Context, req harness.Request) (harness.Result, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.requests = append(s.requests, req)
-	if len(s.steps) == 0 {
-		if s.stop != nil {
-			s.stop()
-		}
-		return nil, errors.New("script ran out")
+	n := len(s.requests)
+	var st step
+	switch {
+	case s.next != nil:
+		st = s.next(req)
+	case len(s.steps) == 0:
+		st = step{err: errors.New("script ran out")}
+	default:
+		st = s.steps[0]
+		s.steps = s.steps[1:]
 	}
-	st := s.steps[0]
-	s.steps = s.steps[1:]
-	if st.tool == "" {
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage(st.text)}, nil
+	s.mu.Unlock()
+	if s.block {
+		<-ctx.Done()
+		return harness.Result{}, ctx.Err()
 	}
-	name := st.tool
-	if want, ok := strings.CutPrefix(st.tool, "="); ok {
-		name = resultTool(req.Tools, want)
+	for _, c := range st.calls {
+		req.Report(c)
 	}
-	part := ai.NewToolRequestPart(&ai.ToolRequest{Name: name, Ref: "1", Input: st.args})
-	return &ai.ModelResponse{Message: ai.NewModelMessage(part), Usage: &ai.GenerationUsage{InputTokens: 10, OutputTokens: 2}}, nil
+	res := harness.Result{Session: fmt.Sprintf("s%d", n), Outcome: st.outcome, Data: st.data, Usage: harness.Usage{Turns: 1}}
+	return res, st.err
 }
 
-// resultTool finds the result tool of an outcome, or the single result tool
-// when outcome is empty.
-func resultTool(defs []*ai.ToolDefinition, outcome string) string {
-	for _, d := range defs {
-		if !strings.HasPrefix(d.Name, resultPrefix) {
-			continue
-		}
-		if outcome == "" || strings.HasSuffix(d.Name, "_"+outcome) {
-			return d.Name
-		}
-	}
-	return "missing-result-tool-" + outcome
-}
-
-// start runs w on r. A scripted model ends the run when it runs out.
 func start(r *Runner, w Workflow, input any) (Result, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if s, ok := r.Models.(*script); ok {
-		s.stop = cancel
-	}
-	return r.Run(ctx, w, input)
+	return r.Run(context.Background(), w, input)
 }
 
 type recorder struct {
@@ -139,31 +126,13 @@ func (r *recorder) kinds() []string {
 		if e.Outcome != "" {
 			s += " " + e.Outcome
 		}
+		if e.Call != nil {
+			s += " " + e.Call.Tool + " " + e.Call.Status
+		}
 		out = append(out, s)
 	}
 	return out
 }
-
-// tools is a stub MCP server that offers fixed tools and records calls.
-type tools struct {
-	offered map[string][]string
-	calls   []string
-}
-
-func (t *tools) List(_ context.Context, server string) ([]*mcp.Tool, error) {
-	var out []*mcp.Tool
-	for _, name := range t.offered[server] {
-		out = append(out, &mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}})
-	}
-	return out, nil
-}
-
-func (t *tools) Call(_ context.Context, server, tool string, _ any) (*mcp.CallToolResult, error) {
-	t.calls = append(t.calls, server+"/"+tool)
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok"}}}, nil
-}
-
-func (t *tools) Close() error { return nil }
 
 func compile(t *testing.T, doc string) Workflow {
 	t.Helper()
@@ -224,14 +193,14 @@ tasks:
 `
 
 func TestRunFollowsBranches(t *testing.T) {
-	s := &script{steps: []step{
-		outcome("fail", map[string]any{"pr": "#1"}),
-		outcome("", map[string]any{"pr": "#1"}),
-		outcome("pass", map[string]any{"summary": "fine"}),
-		outcome("", nil),
+	h := &stub{steps: []step{
+		ok("fail", map[string]any{"pr": "#1"}),
+		ok("", map[string]any{"pr": "#1"}),
+		ok("pass", map[string]any{"summary": "fine"}),
+		ok("", nil),
 	}}
 	rec := &recorder{}
-	r := &Runner{Models: s, Tools: &tools{}, Events: rec}
+	r := &Runner{Harnesses: []harness.Harness{h}, Events: rec}
 	res, err := start(r, compile(t, review), map[string]any{"pr": "#1"})
 	if err != nil {
 		t.Fatal(err)
@@ -250,42 +219,44 @@ func TestRunFollowsBranches(t *testing.T) {
 	if got := rec.kinds(); !slices.Equal(got, want) {
 		t.Fatalf("events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if got := s.requests[0].Messages[1].Text(); !strings.HasPrefix(got, "Review #1.") {
+	if got := h.requests[0].Prompt; !strings.HasPrefix(got, "Review #1.") {
 		t.Fatalf("prompt = %q", got)
+	}
+	if o := h.requests[0].Outcomes; len(o) != 2 || o[0].Name != "pass" || o[1].Name != "fail" {
+		t.Fatalf("outcomes = %+v", o)
 	}
 }
 
-func TestResumeContinuesTheTasksSession(t *testing.T) {
-	s := &script{steps: []step{
-		outcome("fail", map[string]any{"pr": "#1"}),
-		outcome("", map[string]any{"pr": "#1"}),
-		outcome("pass", map[string]any{"summary": "fine"}),
-		outcome("", nil),
+func TestResumeGivesTheTasksLastSession(t *testing.T) {
+	h := &stub{steps: []step{
+		ok("fail", map[string]any{"pr": "#1"}),
+		ok("", map[string]any{"pr": "#1"}),
+		ok("pass", map[string]any{"summary": "fine"}),
+		ok("", nil),
 	}}
-	r := &Runner{Models: s, Tools: &tools{}}
+	r := &Runner{Harnesses: []harness.Harness{h}}
 	if _, err := start(r, compile(t, review), map[string]any{"pr": "#1"}); err != nil {
 		t.Fatal(err)
 	}
-	// The edge fix -> check resumes check's first session: system, its first
-	// prompt, its result call, the tool response, then the new prompt.
-	second := s.requests[2]
-	if n := len(second.Messages); n != 5 {
-		t.Fatalf("resumed request has %d messages, want 5", n)
+	// The edge fix -> check resumes check's first session.
+	var sessions []string
+	for _, req := range h.requests {
+		sessions = append(sessions, req.Session)
 	}
-	if !strings.HasPrefix(second.Messages[4].Text(), "Review #1.") {
-		t.Fatalf("last message = %q", second.Messages[4].Text())
+	if want := []string{"", "", "s1", ""}; !slices.Equal(sessions, want) {
+		t.Fatalf("sessions = %q, want %q", sessions, want)
 	}
 }
 
 func TestMismatchFailsTheAttemptAndCountsRetries(t *testing.T) {
-	s := &script{steps: []step{
-		outcome("fail", map[string]any{"pr": "#1"}),
-		outcome("", map[string]any{"wrong": true}),
-		outcome("", map[string]any{"wrong": true}),
+	h := &stub{steps: []step{
+		ok("fail", map[string]any{"pr": "#1"}),
+		ok("", map[string]any{"wrong": true}),
+		ok("", map[string]any{"wrong": true}),
 	}}
 	doc := strings.Replace(review, "      task: fix\n", "      task: fix\n      retries: 1\n", 1)
 	rec := &recorder{}
-	r := &Runner{Models: s, Tools: &tools{}, Events: rec}
+	r := &Runner{Harnesses: []harness.Harness{h}, Events: rec}
 	res, err := start(r, compile(t, doc), map[string]any{"pr": "#1"})
 	if !errors.Is(err, ErrMismatch) {
 		t.Fatalf("err = %v, want %v", err, ErrMismatch)
@@ -306,38 +277,62 @@ func TestMismatchFailsTheAttemptAndCountsRetries(t *testing.T) {
 }
 
 func TestStartTaskGetsOneAttempt(t *testing.T) {
-	s := &script{steps: []step{outcome("nope", nil)}}
-	r := &Runner{Models: s, Tools: &tools{}}
+	h := &stub{steps: []step{{err: harness.ErrMaxTurns}}}
+	r := &Runner{Harnesses: []harness.Harness{h}}
 	res, err := start(r, compile(t, review), map[string]any{"pr": "#1"})
-	if err == nil || res.State != Failed || res.Task != "check" {
+	if !errors.Is(err, harness.ErrMaxTurns) || res.State != Failed || res.Task != "check" || len(h.requests) != 1 {
 		t.Fatalf("result = %+v, err = %v", res, err)
 	}
 }
 
-func TestMaxTurns(t *testing.T) {
-	doc := strings.Replace(review, "  done:\n    body: Done.\n", "  done:\n    max-turns: 1\n    body: Done.\n", 1)
-	s := &script{steps: []step{
-		outcome("pass", map[string]any{"summary": "fine"}),
-		{text: "I am done."},
-	}}
-	rec := &recorder{}
-	r := &Runner{Models: s, Tools: &tools{}, Events: rec}
-	start(r, compile(t, doc), map[string]any{"pr": "#1"})
-	if got := firstFailure(rec); got != ErrMaxTurns.Error() {
-		t.Fatalf("first failure = %q, want %q", got, ErrMaxTurns)
+func TestUndeclaredOutcomeFailsTheAttempt(t *testing.T) {
+	h := &stub{steps: []step{ok("maybe", map[string]any{})}}
+	r := &Runner{Harnesses: []harness.Harness{h}}
+	_, err := start(r, compile(t, review), map[string]any{"pr": "#1"})
+	if !errors.Is(err, ErrOutcome) {
+		t.Fatalf("err = %v, want %v", err, ErrOutcome)
 	}
 }
 
-func TestNoResultAfterNudges(t *testing.T) {
-	s := &script{steps: []step{
-		outcome("pass", map[string]any{"summary": "fine"}),
-		{text: "a"}, {text: "b"}, {text: "c"},
+func TestRunnerEnforcesTimeout(t *testing.T) {
+	doc := strings.Replace(review, "    body: Review {{pr}}.\n", "    timeout: 10\n    body: Review {{pr}}.\n", 1)
+	h := &stub{block: true}
+	r := &Runner{Harnesses: []harness.Harness{h}}
+	_, err := start(r, compile(t, doc), map[string]any{"pr": "#1"})
+	if !errors.Is(err, ErrTimeout) {
+		t.Fatalf("err = %v, want %v", err, ErrTimeout)
+	}
+}
+
+func TestSummary(t *testing.T) {
+	h := &stub{steps: []step{
+		ok("fail", map[string]any{"pr": "#1"}),
+		ok("", "wrong"),
+		ok("", map[string]any{"pr": "#1"}),
+		ok("pass", map[string]any{"summary": "fine"}),
+		ok("", nil),
 	}}
-	rec := &recorder{}
-	r := &Runner{Models: s, Tools: &tools{}, Events: rec}
-	start(r, compile(t, review), map[string]any{"pr": "#1"})
-	if got := firstFailure(rec); got != ErrNoResult.Error() {
-		t.Fatalf("first failure = %q, want %q", got, ErrNoResult)
+	r := &Runner{Harnesses: []harness.Harness{h}}
+	res, err := start(r, compile(t, review), map[string]any{"pr": "#1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := res.Summary
+	if s.Workflow != "review" || s.Version != "1.0.0" || s.SHA != "sha256-test" || s.Run != res.Run || s.State != Completed {
+		t.Fatalf("identity = %+v", s)
+	}
+	var path []string
+	for _, v := range s.Path {
+		path = append(path, fmt.Sprintf("%s/%d/%s", v.Task, v.Attempts, v.Outcome))
+	}
+	if want := []string{"check/1/fail", "fix/2/", "check/1/pass", "done/1/"}; !slices.Equal(path, want) {
+		t.Fatalf("path = %q, want %q", path, want)
+	}
+	if c := s.Tasks["check"]; c.Visits != 2 || c.Attempts != 2 || c.Model != "stub/m" || c.Turns != 2 {
+		t.Fatalf("check = %+v", c)
+	}
+	if f := s.Tasks["fix"]; f.Visits != 1 || f.Attempts != 2 {
+		t.Fatalf("fix = %+v", f)
 	}
 }
 
@@ -361,33 +356,33 @@ mcp:
     deny: [push]
 `
 
-func TestToolsAreGrantedByUses(t *testing.T) {
-	s := &script{steps: []step{
-		{tool: "git__diff", args: map[string]any{}},
-		{tool: "git__push", args: map[string]any{}},
-		{tool: "git__log", args: map[string]any{}},
-		outcome("", nil),
-	}}
-	tl := &tools{offered: map[string][]string{"git": {"diff", "log", "push"}}}
-	r := &Runner{Models: s, Tools: tl}
-	if _, err := start(r, compile(t, withTools), nil); err != nil {
+func TestHarnessGetsTheGrantedTools(t *testing.T) {
+	doc := strings.Replace(withTools, "uses: [git/diff]", "uses: [git/diff, docs]", 1)
+	doc += `  docs:
+    type: http
+    url: https://docs.example/mcp
+    headers:
+      Authorization: Bearer ${AWF_TEST_DOCS_TOKEN}
+    deny: [delete]
+`
+	t.Setenv("AWF_TEST_DOCS_TOKEN", "secret")
+	h := &stub{steps: []step{ok("", nil)}}
+	r := &Runner{Harnesses: []harness.Harness{h}}
+	if _, err := start(r, compile(t, doc), nil); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(tl.calls, []string{"git/diff"}) {
-		t.Fatalf("calls = %v", tl.calls)
+	servers := h.requests[0].Servers
+	if len(servers) != 2 {
+		t.Fatalf("servers = %+v", servers)
 	}
-	var names []string
-	for _, d := range s.requests[0].Tools {
-		names = append(names, d.Name)
+	git, docs := servers[0], servers[1]
+	if git.Name != "git" || !slices.Equal(git.Command, []string{"git-mcp"}) || git.Grant.All || !slices.Equal(git.Grant.Names, []string{"diff"}) {
+		t.Fatalf("git = %+v", git)
 	}
-	if !slices.Equal(names, []string{resultPrefix, "git__diff"}) {
-		t.Fatalf("tools = %v", names)
+	if docs.Name != "docs" || docs.Headers.Get("Authorization") != "Bearer secret" || !docs.Grant.All || !docs.Grant.Permits("search") || docs.Grant.Permits("delete") {
+		t.Fatalf("docs = %+v", docs)
 	}
-	refused := s.requests[2].Messages[len(s.requests[2].Messages)-1].Content[0].ToolResponse.Output
-	if refused != "error: "+ErrNotGranted.Error() {
-		t.Fatalf("refused call returned %v", refused)
-	}
-	system := s.requests[0].Messages[0].Text()
+	system := h.requests[0].System
 	for _, want := range []string{"Awf-Workflow: tooled@1.0.0", "Awf-Task: work", "### commit"} {
 		if !strings.Contains(system, want) {
 			t.Fatalf("system prompt lacks %q:\n%s", want, system)
@@ -395,12 +390,54 @@ func TestToolsAreGrantedByUses(t *testing.T) {
 	}
 }
 
+func TestToolCallsBecomeEvents(t *testing.T) {
+	h := &stub{steps: []step{{calls: []harness.ToolCall{
+		{Tool: "git/diff", Status: harness.Returned, Content: "+1"},
+		{Tool: "git__push", Status: harness.Refused},
+	}}}}
+	rec := &recorder{}
+	r := &Runner{Harnesses: []harness.Harness{h}, Events: rec}
+	if _, err := start(r, compile(t, withTools), nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"run running",
+		"attempt.start work",
+		"tool.call work git/diff returned",
+		"tool.call work git__push refused",
+		"attempt.success work",
+		"run work completed",
+	}
+	if got := rec.kinds(); !slices.Equal(got, want) {
+		t.Fatalf("events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if e := rec.events[2]; e.Attempt != 1 || e.Call.Content != "+1" {
+		t.Fatalf("tool event = %+v", e)
+	}
+}
+
+func TestRecorderIsOneMoreServer(t *testing.T) {
+	h := &stub{steps: []step{ok("", nil)}}
+	r := &Runner{Harnesses: []harness.Harness{h}, Recorder: []string{"awf", "record-server"}}
+	if _, err := start(r, compile(t, withTools), nil); err != nil {
+		t.Fatal(err)
+	}
+	servers := h.requests[0].Servers
+	rs := servers[len(servers)-1]
+	if rs.Name != recordServer || rs.Command[0] != "awf" || !rs.Grant.Permits(recordTool) || !rs.Grant.Permits(confirmTool) {
+		t.Fatalf("record server = %+v", rs)
+	}
+	if !slices.Contains(rs.Command, "--artifact") || !strings.Contains(h.requests[0].System, recordTool) {
+		t.Fatalf("record server = %+v", rs)
+	}
+}
+
 func TestPreflight(t *testing.T) {
 	doc := strings.Replace(withTools, "model: stub/m", "model: [nowhere/m]", 1)
 	doc = strings.Replace(doc, "command: git-mcp", "command: git-mcp\n    args: [\"${AWF_TEST_UNSET_TOKEN}\"]", 1)
-	r := &Runner{Models: &script{}}
+	r := &Runner{Harnesses: []harness.Harness{&stub{}}}
 	_, err := start(r, compile(t, doc), nil)
-	if !errors.Is(err, ErrPreflight) || !errors.Is(err, ErrNoProvider) || !errors.Is(err, ErrNoVariable) {
+	if !errors.Is(err, ErrPreflight) || !errors.Is(err, harness.ErrNoProvider) || !errors.Is(err, ErrNoVariable) {
 		t.Fatalf("err = %v", err)
 	}
 	if !strings.Contains(err.Error(), "AWF_TEST_UNSET_TOKEN") {
@@ -408,8 +445,20 @@ func TestPreflight(t *testing.T) {
 	}
 }
 
+func TestPreflightAsksTheHarnessAboutServers(t *testing.T) {
+	h := &stub{check: harness.ErrOAuth}
+	r := &Runner{Harnesses: []harness.Harness{h}}
+	_, err := start(r, compile(t, withTools), nil)
+	if !errors.Is(err, ErrPreflight) || !errors.Is(err, harness.ErrOAuth) || !strings.Contains(err.Error(), "tasks/work: mcp/git") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(h.requests) != 0 {
+		t.Fatalf("ran %d attempts", len(h.requests))
+	}
+}
+
 func TestPreflightChecksInput(t *testing.T) {
-	r := &Runner{Models: &script{}, Tools: &tools{}}
+	r := &Runner{Harnesses: []harness.Harness{&stub{}}}
 	_, err := start(r, compile(t, review), map[string]any{"pr": 1})
 	if !errors.Is(err, ErrInput) {
 		t.Fatalf("err = %v, want %v", err, ErrInput)
@@ -441,18 +490,26 @@ func TestExamples(t *testing.T) {
 		}
 		t.Run(e.Name(), func(t *testing.T) {
 			path := filepath.Join(dir, e.Name())
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range placeholder.FindAllStringSubmatch(string(data), -1) {
+				t.Setenv(m[1], "x")
+			}
 			f, err := load.ReadWorkflow(path, s, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			w := f.Compiled
-			stub := &pathModel{w: w, dist: distances(w)}
+			p := &shortest{w: w, dist: distances(w)}
+			h := &stub{next: p.step, all: true}
 			// The stub never fails on purpose, so the first failed attempt
 			// ends the run.
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			rec := &recorder{onTask: stub.enter, onFailure: cancel}
-			r := &Runner{Models: anyModel{stub}, DefaultModel: "stub/m", Tools: &tools{}, Events: rec}
+			rec := &recorder{onTask: p.enter, onFailure: cancel}
+			r := &Runner{Harnesses: []harness.Harness{h}, DefaultModel: "stub/m", Events: rec}
 			res, err := r.Run(ctx, Workflow{Workflow: w}, sample(w.Start.Task.Input))
 			if err != nil {
 				t.Fatalf("%v\nevents:\n%s", err, strings.Join(rec.kinds(), "\n"))
@@ -497,21 +554,17 @@ func installTasks(t *testing.T, dir string) *store.Store {
 	return s
 }
 
-type anyModel struct{ m Model }
-
-func (a anyModel) Resolve(string, string) (Model, error) { return a.m, nil }
-
-// pathModel reports the outcome of the current task that leads closest to a
+// shortest reports the outcome of the current task that leads closest to a
 // terminal task.
-type pathModel struct {
+type shortest struct {
 	w    *awf.Workflow
 	dist map[*awf.State]int
 	task string
 }
 
-func (p *pathModel) enter(task string) { p.task = task }
+func (p *shortest) enter(task string) { p.task = task }
 
-func (p *pathModel) Generate(_ context.Context, req *ai.ModelRequest) (*ai.ModelResponse, error) {
+func (p *shortest) step(harness.Request) step {
 	var st *awf.State
 	for _, s := range p.w.States {
 		if s.Task.Name == p.task {
@@ -525,8 +578,7 @@ func (p *pathModel) Generate(_ context.Context, req *ai.ModelRequest) (*ai.Model
 			best, outcome, schema = p.dist[e.To], e.On.Name, e.On.Schema
 		}
 	}
-	part := ai.NewToolRequestPart(&ai.ToolRequest{Name: resultTool(req.Tools, outcome), Ref: "1", Input: sample(schema)})
-	return &ai.ModelResponse{Message: ai.NewModelMessage(part)}, nil
+	return ok(outcome, sample(schema))
 }
 
 // distances maps each state to the fewest transitions to a terminal state.
@@ -583,4 +635,32 @@ func sample(schema map[string]any) any {
 		out[name] = sample(p)
 	}
 	return out
+}
+
+func TestGrantsJoinUses(t *testing.T) {
+	doc := strings.Replace(withTools, "uses: [git/diff]", "uses: [git/diff, git]", 1)
+	h := &stub{steps: []step{ok("", nil)}}
+	r := &Runner{Harnesses: []harness.Harness{h}}
+	if _, err := start(r, compile(t, doc), nil); err != nil {
+		t.Fatal(err)
+	}
+	g := h.requests[0].Servers[0].Grant
+	if len(h.requests[0].Servers) != 1 || !g.Permits("diff") || !g.Permits("log") || g.Permits("push") {
+		t.Fatalf("grant = %+v", g)
+	}
+}
+
+// failing is a harness that serves the stub provider but cannot run it.
+type failing struct{}
+
+func (failing) Resolve(model, _ string) (harness.Agent, error) {
+	return nil, fmt.Errorf("%s: no credentials", model)
+}
+
+func TestResolveTriesEveryHarness(t *testing.T) {
+	h := &stub{steps: []step{ok("", nil)}}
+	r := &Runner{Harnesses: []harness.Harness{failing{}, h}}
+	if _, err := start(r, compile(t, withTools), nil); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -636,3 +636,31 @@ func sample(schema map[string]any) any {
 	}
 	return out
 }
+
+func TestGrantsJoinUses(t *testing.T) {
+	doc := strings.Replace(withTools, "uses: [git/diff]", "uses: [git/diff, git]", 1)
+	h := &stub{steps: []step{ok("", nil)}}
+	r := &Runner{Harnesses: []harness.Harness{h}}
+	if _, err := start(r, compile(t, doc), nil); err != nil {
+		t.Fatal(err)
+	}
+	g := h.requests[0].Servers[0].Grant
+	if len(h.requests[0].Servers) != 1 || !g.Permits("diff") || !g.Permits("log") || g.Permits("push") {
+		t.Fatalf("grant = %+v", g)
+	}
+}
+
+// failing is a harness that serves the stub provider but cannot run it.
+type failing struct{}
+
+func (failing) Resolve(model, _ string) (harness.Agent, error) {
+	return nil, fmt.Errorf("%s: no credentials", model)
+}
+
+func TestResolveTriesEveryHarness(t *testing.T) {
+	h := &stub{steps: []step{ok("", nil)}}
+	r := &Runner{Harnesses: []harness.Harness{failing{}, h}}
+	if _, err := start(r, compile(t, withTools), nil); err != nil {
+		t.Fatal(err)
+	}
+}

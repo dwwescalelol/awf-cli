@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,7 +36,8 @@ var (
 // Runner executes workflows.
 type Runner struct {
 	// Harnesses run the attempts. A model runs on the first harness that
-	// serves its provider.
+	// serves its provider. Run closes each harness that is an io.Closer when
+	// the run ends.
 	Harnesses []harness.Harness
 	// Recorder is the command that serves the record tool on stdio. An
 	// agent's task with artifacts gets the tool, and records each artifact
@@ -81,6 +83,7 @@ func (r *Runner) Run(ctx context.Context, w Workflow, input any) (Result, error)
 		defer os.RemoveAll(dir)
 		x.records = dir
 	}
+	defer x.close()
 	x.emit(Event{Kind: KindRun, State: Running})
 	res, err := x.walk(ctx, input)
 	x.emit(Event{Kind: KindRun, State: res.State, Task: res.Task, Cause: errText(err)})
@@ -105,6 +108,16 @@ type execution struct {
 	records string
 	// attempts counts the run's attempts, to name their record files.
 	attempts int
+}
+
+// close closes each harness that holds resources for the run, such as server
+// connections.
+func (x *execution) close() {
+	for _, h := range x.Harnesses {
+		if c, ok := h.(io.Closer); ok {
+			c.Close()
+		}
+	}
 }
 
 func (x *execution) emit(e Event) {
@@ -187,7 +200,6 @@ func (x *execution) resolveChain(chain []string, effort string) (string, harness
 			if !errors.Is(err, harness.ErrNoProvider) {
 				errs = append(errs, err)
 				served = true
-				break
 			}
 		}
 		if !served {

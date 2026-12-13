@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -30,6 +31,7 @@ var unsafe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
 // Native is the awf harness. It keeps each session's messages in memory, so
 // an attempt can resume a session of an earlier attempt on the same Native.
+// It keeps each server's connection open across attempts until Close.
 type Native struct {
 	Models Models
 	// Connect opens a session with a server. When nil, the harness connects
@@ -38,6 +40,41 @@ type Native struct {
 
 	mu       sync.Mutex
 	sessions map[string][]*ai.Message
+	open     map[string]Session
+}
+
+// session returns the open connection to a server, connecting on first use.
+func (n *Native) session(ctx context.Context, s *harness.Server) (Session, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if sess, ok := n.open[s.Name]; ok {
+		return sess, nil
+	}
+	connect := n.Connect
+	if connect == nil {
+		connect = Connect
+	}
+	sess, err := connect(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	if n.open == nil {
+		n.open = map[string]Session{}
+	}
+	n.open[s.Name] = sess
+	return sess, nil
+}
+
+// Close closes every server connection the harness opened.
+func (n *Native) Close() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var errs []error
+	for _, sess := range n.open {
+		errs = append(errs, sess.Close())
+	}
+	n.open = nil
+	return errors.Join(errs...)
 }
 
 // New returns the awf harness on the providers whose credentials are set.
@@ -98,8 +135,7 @@ func (a agent) Attempt(ctx context.Context, req harness.Request) (harness.Result
 	history := a.n.history(req.Session)
 	defer func() { a.n.save(res.Session, history) }()
 
-	grants, closeAll, err := a.connect(ctx, req.Servers)
-	defer closeAll()
+	grants, err := a.connect(ctx, req.Servers)
 	if err != nil {
 		return res, err
 	}
@@ -164,29 +200,17 @@ func (a agent) Attempt(ctx context.Context, req harness.Request) (harness.Result
 	}
 }
 
-// connect opens a session with each server and lists the tools its grant
-// permits. The returned func closes every session it opened.
-func (a agent) connect(ctx context.Context, servers []*harness.Server) (map[string]grant, func(), error) {
-	open := a.n.Connect
-	if open == nil {
-		open = Connect
-	}
-	var sessions []Session
-	closeAll := func() {
-		for _, s := range sessions {
-			s.Close()
-		}
-	}
+// connect connects to each server and lists the tools its grant permits.
+func (a agent) connect(ctx context.Context, servers []*harness.Server) (map[string]grant, error) {
 	out := map[string]grant{}
 	for _, s := range servers {
-		sess, err := open(ctx, s)
+		sess, err := a.n.session(ctx, s)
 		if err != nil {
-			return nil, closeAll, err
+			return nil, err
 		}
-		sessions = append(sessions, sess)
 		tools, err := sess.List(ctx)
 		if err != nil {
-			return nil, closeAll, err
+			return nil, err
 		}
 		for _, tool := range tools {
 			if !s.Grant.Permits(tool.Name) {
@@ -200,7 +224,7 @@ func (a agent) connect(ctx context.Context, servers []*harness.Server) (map[stri
 			}}
 		}
 	}
-	return out, closeAll, nil
+	return out, nil
 }
 
 // call runs one tool call, reports it, and returns what the model receives.

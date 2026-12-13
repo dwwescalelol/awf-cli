@@ -81,6 +81,9 @@ func resultTool(defs []*ai.ToolDefinition, outcome string) string {
 type server struct {
 	offered []string
 	calls   []string
+	// connects and closed count the harness's connects and closes.
+	connects int
+	closed   int
 	// slow makes every call wait for its context to end.
 	slow bool
 }
@@ -102,11 +105,12 @@ func (s *server) Call(ctx context.Context, tool string, _ any) (*mcp.CallToolRes
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok"}}}, nil
 }
 
-func (s *server) Close() error { return nil }
+func (s *server) Close() error { s.closed++; return nil }
 
 // harnessOn returns a Native on the script whose servers are the stubs.
 func harnessOn(s *script, servers map[string]*server) *Native {
 	return &Native{Models: s, Connect: func(_ context.Context, hs *harness.Server) (Session, error) {
+		servers[hs.Name].connects++
 		return servers[hs.Name], nil
 	}}
 }
@@ -251,5 +255,26 @@ func TestCheckRefusesOAuth(t *testing.T) {
 	}
 	if err := a.Check(&harness.Server{Name: "git"}); err != nil {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestConnectionsLastUntilClose(t *testing.T) {
+	s := &script{steps: []step{
+		{tool: "git__diff", args: map[string]any{}}, outcome("", nil),
+		{tool: "git__diff", args: map[string]any{}}, outcome("", nil),
+	}}
+	git := &server{offered: []string{"diff"}}
+	n := harnessOn(s, map[string]*server{"git": git})
+	req := harness.Request{Prompt: "Work.", Servers: []*harness.Server{{Name: "git", Grant: harness.Grant{All: true}}}}
+	for range 2 {
+		if _, err := attempt(t, n, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if git.connects != 1 || git.closed != 0 || len(git.calls) != 2 {
+		t.Fatalf("connects = %d, closed = %d, calls = %v", git.connects, git.closed, git.calls)
+	}
+	if err := n.Close(); err != nil || git.closed != 1 {
+		t.Fatalf("close: err = %v, closed = %d", err, git.closed)
 	}
 }

@@ -166,6 +166,10 @@ func (x *execution) preflight(input any) error {
 		x.models[t.Name], x.agents[t.Name], x.modelNames[t.Name] = m, a, name
 		for _, u := range t.Uses {
 			name := u.Server.Name
+			if u.Server.OAuth != nil && a == nil && x.Tools == nil {
+				errs = append(errs, fmt.Errorf("tasks/%s: mcp/%s: %w", t.Name, name, ErrOAuth))
+				continue
+			}
 			if _, done := x.connectors[name]; done || x.Tools != nil {
 				continue
 			}

@@ -218,7 +218,18 @@ func mcpConfig(req AgentRequest) (string, error) {
 			if c.server.Transport == awf.SSE {
 				kind = "sse"
 			}
-			entries[u.Server.Name] = map[string]any{"type": kind, "url": c.server.URL, "headers": headers}
+			entry := map[string]any{"type": kind, "url": c.server.URL, "headers": headers}
+			if o := c.server.OAuth; o != nil {
+				oauth := map[string]any{}
+				if o.ClientID != "" {
+					oauth["clientId"] = o.ClientID
+				}
+				if o.CallbackPort != 0 {
+					oauth["callbackPort"] = o.CallbackPort
+				}
+				entry["oauth"] = oauth
+			}
+			entries[u.Server.Name] = entry
 		}
 	}
 	data, err := json.Marshal(map[string]any{"mcpServers": entries})

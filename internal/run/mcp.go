@@ -20,7 +20,7 @@ import (
 var (
 	ErrNoVariable  = errors.New("no value for the variable")
 	ErrNoRunner    = errors.New("no runner for the package registry")
-	ErrOAuth       = errors.New("oauth servers are not supported yet")
+	ErrOAuth       = errors.New("oauth servers run only on an agent such as Claude Code")
 	ErrNotGranted  = errors.New("tool not granted to the task")
 	errToolTimeout = errors.New("tool call reached the server's timeout")
 )
@@ -63,8 +63,6 @@ func prepare(s *awf.MCPServer) (*connector, error) {
 	missing := map[string]bool{}
 	c := &connector{server: s, headers: http.Header{}}
 	switch {
-	case s.OAuth != nil:
-		return nil, fmt.Errorf("mcp/%s: %w", s.Name, ErrOAuth)
 	case s.Command != "":
 		c.command = []string{s.Command}
 	case s.Package != nil:

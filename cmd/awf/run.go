@@ -13,6 +13,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
 
+	"github.com/dwwescalelol/awf-cli/internal/harness/claude"
+	"github.com/dwwescalelol/awf-cli/internal/harness/native"
 	"github.com/dwwescalelol/awf-cli/internal/load"
 	awfrun "github.com/dwwescalelol/awf-cli/internal/run"
 	"github.com/dwwescalelol/awf-cli/internal/runview"
@@ -33,11 +35,12 @@ const runLong = `Run a sealed workflow and print the result of its last task as 
 The run's input is a JSON value, given by --input or read from --input-file.
 --input-file - reads standard input. Without either, the input is null.
 
-Each task runs on the first model of its model chain that awf can run. An
-anthropic model runs in headless Claude Code (claude -p) on your Claude Code
-login. Every other model calls its provider's API.
+Each task runs on the first model of its model chain that a harness serves.
+An anthropic model runs on the Claude Code harness, headless Claude Code
+(claude -p) on your Claude Code login. Every other model runs on the awf
+harness, which calls its provider's API.
 
-With --api, an anthropic model calls the API too. A provider's API needs its
+With --api, an anthropic model runs on the awf harness too. A provider's API needs its
 credentials: ANTHROPIC_API_KEY, GEMINI_API_KEY or GOOGLE_API_KEY,
 OPENAI_API_KEY, or a local Ollama server at OLLAMA_HOST.
 
@@ -146,13 +149,14 @@ func prepareRun(ctx context.Context, r request, api bool) (*awfrun.Runner, awfru
 	if err != nil {
 		return nil, awfrun.Workflow{}, err
 	}
-	rn := &awfrun.Runner{Models: awfrun.NewGenkit(ctx)}
+	rn := &awfrun.Runner{}
 	if !api {
-		rn.Agents = awfrun.Claude{}
+		rn.Harnesses = append(rn.Harnesses, claude.Claude{})
 		if self, err := os.Executable(); err == nil {
 			rn.Recorder = []string{self, "record-server"}
 		}
 	}
+	rn.Harnesses = append(rn.Harnesses, native.New(ctx))
 	return rn, awfrun.Workflow{Workflow: f.Compiled, SHA: *f.Doc.SHA}, nil
 }
 

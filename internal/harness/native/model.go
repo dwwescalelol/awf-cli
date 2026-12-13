@@ -1,4 +1,4 @@
-package run
+package native
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	sdk "github.com/anthropics/anthropic-sdk-go"
+	"github.com/dwwescalelol/awf-cli/internal/harness"
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/plugins/anthropic"
@@ -19,11 +20,7 @@ import (
 	"google.golang.org/genai"
 )
 
-var (
-	ErrNoProvider    = errors.New("no backend for the provider")
-	ErrNoCredentials = errors.New("no credentials for the provider")
-	ErrNoModel       = errors.New("no model, set model on the workflow or the task")
-)
+var ErrNoCredentials = errors.New("no credentials for the provider")
 
 // Model generates one model response to a conversation.
 type Model interface {
@@ -117,7 +114,7 @@ func (k *Genkit) Resolve(model, effort string) (Model, error) {
 	}
 	m := genkit.LookupModel(k.g, p.plugin+"/"+strings.SplitN(model, "/", 2)[1])
 	if m == nil {
-		return nil, fmt.Errorf("%s: %w", model, ErrNoProvider)
+		return nil, fmt.Errorf("%s: %w", model, harness.ErrNoProvider)
 	}
 	g := genkitModel{m: m}
 	if effort != "" {
@@ -130,7 +127,7 @@ func split(model string) (string, provider, error) {
 	name, _, ok := strings.Cut(model, "/")
 	p, known := providers[name]
 	if !ok || !known {
-		return "", provider{}, fmt.Errorf("%s: %w %q", model, ErrNoProvider, name)
+		return "", provider{}, fmt.Errorf("%s: %w %q", model, harness.ErrNoProvider, name)
 	}
 	return name, p, nil
 }
@@ -143,32 +140,4 @@ type genkitModel struct {
 func (g genkitModel) Generate(ctx context.Context, req *ai.ModelRequest) (*ai.ModelResponse, error) {
 	req.Config = g.config
 	return g.m.Generate(ctx, req, nil)
-}
-
-// resolveChain returns the first model of chain that the runner can run, per
-// runner section 3.1. A model the runner's agents serve resolves to an Agent,
-// and any other model to a Model.
-func (x *execution) resolveChain(chain []string, effort string) (string, Model, Agent, error) {
-	if len(chain) == 0 {
-		return "", nil, nil, ErrNoModel
-	}
-	var errs []error
-	for _, name := range chain {
-		if x.Agents != nil {
-			a, err := x.Agents.Resolve(name, effort)
-			if err == nil {
-				return name, nil, a, nil
-			}
-			if !errors.Is(err, ErrNoProvider) {
-				errs = append(errs, err)
-				continue
-			}
-		}
-		m, err := x.Models.Resolve(name, effort)
-		if err == nil {
-			return name, m, nil, nil
-		}
-		errs = append(errs, err)
-	}
-	return "", nil, nil, errors.Join(errs...)
 }

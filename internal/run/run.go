@@ -1,6 +1,7 @@
-// Package run executes a sealed OpenAWF workflow, per the OpenAWF Runner
-// 0.1.0 document. The runner owns each task's agent loop: it calls the model,
-// runs the tools the task is granted, enforces limits, and checks results.
+// Package run is the runner: it executes a sealed OpenAWF workflow, per the
+// OpenAWF Runner 0.1.0 document. It walks the workflow, hands each attempt to
+// a harness, checks each result, keeps each task's session, and emits events.
+// The harness owns the agent of the attempt.
 package run
 
 import (
@@ -17,44 +18,33 @@ import (
 	"time"
 
 	"github.com/dwwescalelol/awf-cli/internal/awf"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/dwwescalelol/awf-cli/internal/harness"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 var (
-	ErrMaxTurns  = errors.New("reached max-turns")
 	ErrTimeout   = errors.New("reached timeout")
-	ErrNoResult  = errors.New("ended without reporting a result")
 	ErrMismatch  = errors.New("result does not match its schema")
 	ErrInput     = errors.New("input does not match the start task's input")
 	ErrNoEdge    = errors.New("no transition for the outcome")
 	ErrOutcome   = errors.New("undeclared outcome")
 	ErrPreflight = errors.New("preflight failed")
+	ErrNoModel   = errors.New("no model, set model on the workflow or the task")
 )
-
-// nudges is how many times a model that answers without calling a result tool
-// is asked again before the attempt fails.
-const nudges = 2
 
 // Runner executes workflows.
 type Runner struct {
-	Models Models
+	// Harnesses run the attempts. A model runs on the first harness that
+	// serves its provider.
+	Harnesses []harness.Harness
 	// Recorder is the command that serves the record tool on stdio. An
 	// agent's task with artifacts gets the tool, and records each artifact
 	// before creating it. When nil, agents record nothing.
 	Recorder []string
-	// Agents runs whole attempts for the models it serves. A model it serves
-	// runs through it instead of Models. When nil, every model runs through
-	// Models.
-	Agents Agents
 	// DefaultModel runs a task that has no model chain, per runner section
 	// 3.1. When empty, such a task fails preflight.
 	DefaultModel string
-	// Tools calls MCP tools. When nil, the runner connects to the workflow's
-	// servers itself.
-	Tools  Tools
-	Events Sink
+	Events       Sink
 }
 
 // Workflow is a sealed workflow to run.
@@ -77,16 +67,11 @@ type Result struct {
 // Run executes w from its start task with input.
 func (r *Runner) Run(ctx context.Context, w Workflow, input any) (Result, error) {
 	id := newID()
-	x := &execution{Runner: r, w: w, id: id, histories: map[string][]*ai.Message{}, sessionIDs: map[string]string{}, summary: NewSummary(w, id)}
+	x := &execution{Runner: r, w: w, id: id, sessions: map[string]string{}, summary: NewSummary(w, id)}
 	if err := x.preflight(input); err != nil {
 		err = fmt.Errorf("%w:\n%w", ErrPreflight, err)
 		x.summary.State, x.summary.Cause = Failed, err.Error()
 		return Result{Run: id, State: Failed, Summary: x.summary}, err
-	}
-	if x.tools == nil {
-		s := newSessions(x.connectors)
-		defer s.Close()
-		x.tools = s
 	}
 	if r.Recorder != nil {
 		dir, err := os.MkdirTemp("", "awf-run-")
@@ -105,31 +90,21 @@ func (r *Runner) Run(ctx context.Context, w Workflow, input any) (Result, error)
 
 type execution struct {
 	*Runner
-	w      Workflow
-	id     string
-	models map[string]Model
-	agents map[string]Agent
-	// modelNames holds the model each task runs on.
-	modelNames map[string]string
-	connectors map[string]*connector
-	tools      Tools
-	granted    map[string]map[string]grant
-	histories  map[string][]*ai.Message
-	// sessionIDs holds each task's last agent session.
-	sessionIDs map[string]string
-	summary    *Summary
+	w  Workflow
+	id string
+	// agents holds the agent each task runs on, and models the model.
+	agents map[string]harness.Agent
+	models map[string]string
+	// servers holds the servers each task is granted tools of.
+	servers map[string][]*harness.Server
+	// sessions holds each task's last session.
+	sessions map[string]string
+	summary  *Summary
 	// records is the directory of the run's record files, or empty when
 	// agents record nothing.
 	records string
 	// attempts counts the run's attempts, to name their record files.
 	attempts int
-}
-
-// grant is a tool a task may call, under the name its model sees.
-type grant struct {
-	server string
-	tool   string
-	def    *ai.ToolDefinition
 }
 
 func (x *execution) emit(e Event) {
@@ -145,11 +120,10 @@ func (x *execution) emit(e Event) {
 // section 3.
 func (x *execution) preflight(input any) error {
 	var errs []error
-	x.models = map[string]Model{}
-	x.agents = map[string]Agent{}
-	x.modelNames = map[string]string{}
-	x.connectors = map[string]*connector{}
-	x.tools = x.Tools
+	x.agents = map[string]harness.Agent{}
+	x.models = map[string]string{}
+	x.servers = map[string][]*harness.Server{}
+	prepared := map[string]*harness.Server{}
 	for _, st := range reachable(x.w.Start) {
 		t := st.Task
 		chain := t.Model
@@ -159,32 +133,68 @@ func (x *execution) preflight(input any) error {
 		if len(chain) == 0 && x.DefaultModel != "" {
 			chain = []string{x.DefaultModel}
 		}
-		name, m, a, err := x.resolveChain(chain, t.Effort)
+		name, a, err := x.resolveChain(chain, t.Effort)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("tasks/%s: %w", t.Name, err))
 		}
-		x.models[t.Name], x.agents[t.Name], x.modelNames[t.Name] = m, a, name
+		x.agents[t.Name], x.models[t.Name] = a, name
 		for _, u := range t.Uses {
-			name := u.Server.Name
-			if u.Server.OAuth != nil && a == nil && x.Tools == nil {
-				errs = append(errs, fmt.Errorf("tasks/%s: mcp/%s: %w", t.Name, name, ErrOAuth))
+			s := u.Server
+			if _, done := prepared[s.Name]; done {
 				continue
 			}
-			if _, done := x.connectors[name]; done || x.Tools != nil {
-				continue
-			}
-			c, err := prepare(u.Server)
+			p, err := prepare(s)
 			if err != nil {
 				errs = append(errs, err)
+				prepared[s.Name] = nil
 				continue
 			}
-			x.connectors[name] = c
+			prepared[s.Name] = p
+		}
+		if slices.ContainsFunc(t.Uses, func(u awf.Use) bool { return prepared[u.Server.Name] == nil }) {
+			continue
+		}
+		x.servers[t.Name] = granted(t, prepared)
+		if a == nil {
+			continue
+		}
+		for _, s := range x.servers[t.Name] {
+			if err := a.Check(s); err != nil {
+				errs = append(errs, fmt.Errorf("tasks/%s: mcp/%s: %w", t.Name, s.Name, err))
+			}
 		}
 	}
 	if err := validate(x.w.Start.Task.Input, input); err != nil {
 		errs = append(errs, fmt.Errorf("%w: %w", ErrInput, err))
 	}
 	return errors.Join(errs...)
+}
+
+// resolveChain returns the first model of chain that a harness serves, and
+// its agent, per runner section 3.1.
+func (x *execution) resolveChain(chain []string, effort string) (string, harness.Agent, error) {
+	if len(chain) == 0 {
+		return "", nil, ErrNoModel
+	}
+	var errs []error
+	for _, name := range chain {
+		served := false
+		for _, h := range x.Harnesses {
+			a, err := h.Resolve(name, effort)
+			if err == nil {
+				return name, a, nil
+			}
+			if !errors.Is(err, harness.ErrNoProvider) {
+				errs = append(errs, err)
+				served = true
+				break
+			}
+		}
+		if !served {
+			errs = append(errs, fmt.Errorf("%s: %w", name, harness.ErrNoProvider))
+		}
+	}
+	return "", nil, errors.Join(errs...)
 }
 
 func reachable(start *awf.State) []*awf.State {
@@ -245,25 +255,14 @@ func (x *execution) task(ctx context.Context, st *awf.State, into *awf.Edge, inp
 		resume = into.Session == awf.Resume
 	}
 	for n := 1; ; n++ {
-		x.emit(Event{Kind: KindAttemptStart, Task: t.Name, Attempt: n, Model: x.modelNames[t.Name]})
+		x.emit(Event{Kind: KindAttemptStart, Task: t.Name, Attempt: n, Model: x.models[t.Name]})
 		begin := time.Now()
-		var a attempt
-		var err error
-		if ag := x.agents[t.Name]; ag != nil {
-			session := ""
-			if resume {
-				session = x.sessionIDs[t.Name]
-			}
-			a, err = x.agentAttempt(ctx, ag, t, input, session)
-			x.sessionIDs[t.Name] = a.session
-		} else {
-			var history []*ai.Message
-			if resume {
-				history = x.histories[t.Name]
-			}
-			a, err = x.attempt(ctx, t, input, history)
-			x.histories[t.Name] = a.history
+		session := ""
+		if resume {
+			session = x.sessions[t.Name]
 		}
+		a, err := x.attempt(ctx, t, n, input, session)
+		x.sessions[t.Name] = a.session
 		e := Event{Task: t.Name, Attempt: n, Duration: time.Since(begin).Milliseconds(), Usage: &a.usage, Artifacts: a.artifacts}
 		if err == nil {
 			e.Kind, e.Outcome, e.Data = KindAttemptSuccess, a.outcome, a.data
@@ -281,220 +280,73 @@ func (x *execution) task(ctx context.Context, st *awf.State, into *awf.Edge, inp
 type attempt struct {
 	outcome   string
 	data      any
-	history   []*ai.Message
 	session   string
 	usage     Usage
 	artifacts []ArtifactRecord
 }
 
-// agentAttempt runs one attempt at a task through an agent, and checks its
-// result.
-func (x *execution) agentAttempt(ctx context.Context, ag Agent, t *awf.Task, input any, session string) (attempt, error) {
+// attempt hands one attempt at a task to its harness, enforces the task's
+// timeout, and checks the result.
+func (x *execution) attempt(ctx context.Context, t *awf.Task, n int, input any, session string) (attempt, error) {
 	if t.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(t.Timeout)*time.Millisecond)
 		defer cancel()
 	}
 	tag := Tag{Workflow: x.w.Name, Version: x.w.Version.String(), SHA: x.w.SHA, Task: t.Name, Run: x.id}
-	req := AgentRequest{
-		Task:    t,
-		Prompt:  userPrompt(t, input),
-		Schema:  resultSchema(t),
-		Session: session,
-		servers: x.connectors,
+	req := harness.Request{
+		Prompt:   userPrompt(t, input),
+		Output:   t.Output,
+		Servers:  x.servers[t.Name],
+		MaxTurns: t.MaxTurns,
+		Session:  session,
+		Report: func(c harness.ToolCall) {
+			x.emit(Event{Kind: KindToolCall, Task: t.Name, Attempt: n, Call: &c})
+		},
 	}
+	for _, o := range t.Outcomes {
+		req.Outcomes = append(req.Outcomes, harness.Outcome{Name: o.Name, Schema: o.Schema})
+	}
+	records := ""
 	if x.records != "" && len(t.Made()) > 0 {
 		x.attempts++
-		req.records = filepath.Join(x.records, fmt.Sprintf("%d.jsonl", x.attempts))
-		req.recorder = x.Recorder
+		records = filepath.Join(x.records, fmt.Sprintf("%d.jsonl", x.attempts))
+		req.Servers = append(slices.Clone(req.Servers), x.recordServer(t, records))
 	}
-	req.System = agentSystemPrompt(t, input, tag, req.records != "")
-	res, err := ag.Attempt(ctx, req)
+	req.System = systemPrompt(t, input, tag, records != "")
+	res, err := x.agents[t.Name].Attempt(ctx, req)
 	a := attempt{session: res.Session, usage: res.Usage}
-	if req.records != "" {
-		a.artifacts = readRecords(req.records)
+	if records != "" {
+		a.artifacts = readRecords(records)
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return a, ErrTimeout
 	}
 	if err != nil {
 		return a, err
 	}
-	envelope, _ := res.Result.(map[string]any)
-	if len(t.Outcomes) > 0 {
-		name, _ := envelope["outcome"].(string)
-		if !slices.ContainsFunc(t.Outcomes, func(o awf.Outcome) bool { return o.Name == name }) {
-			return a, fmt.Errorf("%w %q", ErrOutcome, name)
-		}
-		a.outcome = name
+	if len(t.Outcomes) > 0 && !slices.ContainsFunc(t.Outcomes, func(o awf.Outcome) bool { return o.Name == res.Outcome }) {
+		return a, fmt.Errorf("%w %q", ErrOutcome, res.Outcome)
 	}
-	a.data, err = result(t, a.outcome, envelope["data"])
+	a.outcome = res.Outcome
+	a.data, err = result(t, a.outcome, res.Data)
 	return a, err
 }
 
-// attempt runs one attempt at a task: the model loop, its tool calls, and the
-// check of its result.
-func (x *execution) attempt(ctx context.Context, t *awf.Task, input any, history []*ai.Message) (attempt, error) {
-	a := attempt{history: slices.Clone(history)}
-	if t.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(t.Timeout)*time.Millisecond)
-		defer cancel()
+// recordServer is the server of the record tools for one attempt, which
+// appends to the file at records.
+func (x *execution) recordServer(t *awf.Task, records string) *harness.Server {
+	args := slices.Clone(x.Recorder[1:])
+	args = append(args, "--file", records)
+	for _, m := range t.Made() {
+		args = append(args, "--artifact", m.Artifact.Name)
 	}
-	grants, err := x.grants(ctx, t)
-	if err != nil {
-		return a, err
+	return &harness.Server{
+		Name:      recordServer,
+		Transport: harness.Stdio,
+		Command:   append([]string{x.Recorder[0]}, args...),
+		Grant:     harness.Grant{Names: []string{recordTool, confirmTool}},
 	}
-	results, outcomes := resultTools(t)
-	defs := slices.Clone(results)
-	for _, g := range grants {
-		defs = append(defs, g.def)
-	}
-	slices.SortStableFunc(defs[len(results):], func(p, q *ai.ToolDefinition) int { return compare(p.Name, q.Name) })
-
-	tag := Tag{Workflow: x.w.Name, Version: x.w.Version.String(), SHA: x.w.SHA, Task: t.Name, Run: x.id}
-	system := ai.NewSystemTextMessage(systemPrompt(t, input, tag))
-	a.history = append(a.history, ai.NewUserTextMessage(userPrompt(t, input)))
-	model := x.models[t.Name]
-	nudged := 0
-	for {
-		if t.MaxTurns > 0 && a.usage.Turns == t.MaxTurns {
-			return a, ErrMaxTurns
-		}
-		req := &ai.ModelRequest{Messages: append([]*ai.Message{system}, a.history...), Tools: defs}
-		resp, err := model.Generate(ctx, req)
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return a, ErrTimeout
-		}
-		if err != nil {
-			return a, err
-		}
-		a.usage.Turns++
-		if resp.Usage != nil {
-			a.usage.InputTokens += resp.Usage.InputTokens
-			a.usage.OutputTokens += resp.Usage.OutputTokens
-		}
-		if resp.Message == nil {
-			return a, ErrNoResult
-		}
-		a.history = append(a.history, resp.Message)
-		requests := toolRequests(resp.Message)
-		if len(requests) == 0 {
-			if nudged == nudges {
-				return a, ErrNoResult
-			}
-			nudged++
-			a.history = append(a.history, ai.NewUserTextMessage("End the task by calling exactly one tool whose name starts with `"+resultPrefix+"`."))
-			continue
-		}
-		// A response that reports a result ends the attempt. Its other tool
-		// requests are answered without running them, so a resumed session
-		// stays well formed.
-		reported := slices.IndexFunc(requests, func(req *ai.ToolRequest) bool { _, ok := outcomes[req.Name]; return ok })
-		var parts []*ai.Part
-		for i, req := range requests {
-			switch {
-			case i == reported:
-				parts = append(parts, respond(req, "recorded"))
-			case reported >= 0:
-				parts = append(parts, respond(req, "skipped: the task has ended"))
-			default:
-				parts = append(parts, respond(req, x.call(ctx, grants, req)))
-			}
-		}
-		a.history = append(a.history, ai.NewMessage(ai.RoleTool, nil, parts...))
-		if reported >= 0 {
-			req := requests[reported]
-			a.outcome = outcomes[req.Name]
-			a.data, err = result(t, a.outcome, req.Input)
-			return a, err
-		}
-	}
-}
-
-func compare(p, q string) int {
-	switch {
-	case p < q:
-		return -1
-	case p > q:
-		return 1
-	}
-	return 0
-}
-
-func toolRequests(m *ai.Message) []*ai.ToolRequest {
-	var out []*ai.ToolRequest
-	for _, p := range m.Content {
-		if p.IsToolRequest() {
-			out = append(out, p.ToolRequest)
-		}
-	}
-	return out
-}
-
-func respond(req *ai.ToolRequest, output any) *ai.Part {
-	return ai.NewToolResponsePart(&ai.ToolResponse{Name: req.Name, Ref: req.Ref, Output: output})
-}
-
-// call runs one MCP tool call and returns what the model receives. A call to
-// a tool the task is not granted is refused, per runner section 7.
-func (x *execution) call(ctx context.Context, grants map[string]grant, req *ai.ToolRequest) string {
-	g, ok := grants[req.Name]
-	if !ok {
-		return "error: " + ErrNotGranted.Error()
-	}
-	res, err := x.tools.Call(ctx, g.server, g.tool, req.Input)
-	if err != nil {
-		return "error: " + err.Error()
-	}
-	text := toolText(res)
-	if res.IsError {
-		return "error: " + text
-	}
-	return text
-}
-
-// grants lists the MCP tools a task's uses grants and its servers permit.
-func (x *execution) grants(ctx context.Context, t *awf.Task) (map[string]grant, error) {
-	if x.granted == nil {
-		x.granted = map[string]map[string]grant{}
-	}
-	if g, ok := x.granted[t.Name]; ok {
-		return g, nil
-	}
-	out := map[string]grant{}
-	listed := map[string][]*mcp.Tool{}
-	for _, u := range t.Uses {
-		s := u.Server
-		tools, ok := listed[s.Name]
-		if !ok {
-			var err error
-			if tools, err = x.tools.List(ctx, s.Name); err != nil {
-				return nil, err
-			}
-			listed[s.Name] = tools
-		}
-		for _, tool := range tools {
-			if u.Tool != nil && u.Tool.Name != tool.Name || !s.Permits(tool.Name) {
-				continue
-			}
-			name := toolName(s.Name, tool.Name)
-			out[name] = grant{server: s.Name, tool: tool.Name, def: &ai.ToolDefinition{
-				Name:        name,
-				Description: tool.Description,
-				InputSchema: schemaMap(tool.InputSchema),
-			}}
-		}
-	}
-	x.granted[t.Name] = out
-	return out, nil
-}
-
-func schemaMap(v any) map[string]any {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-	var m map[string]any
-	json.Unmarshal(data, &m)
-	return m
 }
 
 // result checks a reported result against its schema, per spec section 4.5,
